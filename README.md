@@ -40,3 +40,9 @@ Instale pelo Anaconda no unico disco virtual de 64 GiB e desligue. Depois:
 bash ci/install-lab.sh /caminho/VAIO-Fedora45-KDE-RC2.iso /caminho/SHA256SUMS ./novo-lab reboot
 ```
 No Fedora instalado, copie `ci/verify-installed.sh` e execute como usuario normal. Confirme manualmente login KDE, tema/restore e reboot. O verificador coleta evidencias de pacotes e integridade; nao certifica performance ou a instalacao por si so. Nenhum disco fisico deve ser conectado a VM. Os parametros opcionais `VAIO_VM_CPUS=16 VAIO_VM_RAM_MIB=16384` exigem recursos suficientes no host. Nao use esses limites no proprio VAIO de 16 GiB.
+
+## Atualizacao — KDE Live em diagnostico, 12/12/2026
+
+A [compilacao 4](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49016500740) gerou uma ISO experimental de aproximadamente 3.42 GiB, com 3 arquivos GRUB aprovados na verificacao de sintaxe. SHA256 da ISO: d3691518c3be514e625dad907578e64f2b5587ddfa2077c936bf24ef795f805e.
+
+O boot UEFI nativo nao foi aprovado. O boot direto do kernel chegou ao desktop KDE e ao Welcome Center, conforme screenshot direct/screen-0.ppm no [artefato de evidencias](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49016500740/artifacts/16636203068). O log serial mostra que o preset inicial do systemd removeu os links de ativacao das duas unidades de QA; nenhuma aprovacao automatica foi emitida. A receita agora inclui 00-vaio-ci.preset e remove a tentativa de usar o terminal serial nao disponivel no GRUB. A [compilacao 6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49026049010) testa essa revisao. O [reteste da imagem existente](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49026104909) solicita as unidades via systemd.wants= em boot direto, sem alterar a ISO. Nenhuma dessas mudancas, isoladamente, aprova Secure Boot ou instalacao em disco. Artefato experimental nao e uma versao liberada.

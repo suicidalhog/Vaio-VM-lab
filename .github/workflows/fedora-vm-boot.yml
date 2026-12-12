@@ -1,0 +1,87 @@
+name: Fedora 45 - real VM boot smoke
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/fedora-vm-boot.yml'
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare isolated QEMU
+        run: |
+          mkdir -p vm-evidence
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf cloud-image-utils
+          lscpu > vm-evidence/host-cpu.txt
+          free -h > vm-evidence/host-memory.txt
+          qemu-system-x86_64 --version > vm-evidence/qemu.txt
+          ls -l /dev/kvm > vm-evidence/kvm.txt 2>&1 || true
+      - name: Fetch and verify official Fedora Cloud image
+        run: |
+          set -euo pipefail
+          base=https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images
+          hash=50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0
+          curl -fLsS --retry 3 "$base/Fedora-Cloud-45-1.4-x86_64-CHECKSUM" -o upstream-checksum.txt
+          name=$(python3 -c 'import re,sys; s=open("upstream-checksum.txt").read(); m=re.findall(r"SHA256 \\(([^/()]+\\.qcow2)\\) = "+sys.argv[1],s); assert len(m)==1,m; print(m[0])' "$hash")
+          curl -fLsS --retry 3 "$base/$name" -o guest.qcow2
+          printf '%s  guest.qcow2\n' "$hash" | sha256sum -c - | tee vm-evidence/image-verification.txt
+          printf '%s\n' "$name" >> vm-evidence/image-verification.txt
+          qemu-img resize guest.qcow2 30G
+      - name: Prepare guest acceptance test
+        run: |
+          set -euo pipefail
+          echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  VAIO_VM_Lab_RC2.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import base64, pathlib
+          payload=base64.b64encode(pathlib.Path('VAIO_VM_Lab_RC2.zip').read_bytes()).decode()
+          pathlib.Path('user-data').write_text('#cloud-config\nssh_pwauth: false\nwrite_files:\n  - path: /var/tmp/kit.zip\n    permissions: "0600"\n    encoding: b64\n    content: '+payload+'\n'+'''runcmd:
+            - |
+              set -e
+              exec >/dev/ttyS0 2>&1
+              echo VAIO_GUEST_STARTED
+              cat /etc/os-release
+              uname -r
+              lscpu
+              free -h
+              systemd-detect-virt
+              dnf -y install unzip python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth sudo git
+              mkdir -p /var/tmp/vaio-qa
+              unzip -q /var/tmp/kit.zip -d /var/tmp/vaio-qa
+              cd /var/tmp/vaio-qa/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2
+              sha256sum -c SHA256SUMS
+              bash self-test.sh
+              useradd -m -s /bin/bash vaioqa
+              cp -a . /home/vaioqa/kit
+              chown -R vaioqa:vaioqa /home/vaioqa/kit
+              runuser -u vaioqa -- bash -c 'cd "$HOME/kit" && bash setup.sh --profiles-only && xvfb-run -a -s "-screen 0 2560x1440x24" "$HOME/.local/bin/vaio-control-center" --smoke-test'
+              echo VAIO_GUEST_TESTS_PASSED
+              sync
+              systemctl poweroff
+          ''')
+          pathlib.Path('meta-data').write_text('instance-id: vaio-ci-rc2\nlocal-hostname: vaio-ci\n')
+          PY
+          cloud-localds seed.iso user-data meta-data
+      - name: Boot disposable Fedora VM and verify test marker
+        run: |
+          set -euo pipefail
+          accel=tcg
+          cpu=max
+          if sudo test -c /dev/kvm; then accel=kvm; cpu=host; fi
+          printf 'accelerator=%s\ncpu=%s\nvcpus=4\nram=6144MiB\n' "$accel" "$cpu" | tee vm-evidence/guest-config.txt
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd guest-vars.fd
+          sudo timeout 16m qemu-system-x86_64 -machine q35,accel="$accel" -cpu "$cpu" -smp 4 -m 6144 -display none -serial file:"$PWD/vm-evidence/serial.txt" -monitor none -no-reboot -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=guest-vars.fd -drive file=guest.qcow2,format=qcow2,if=virtio -drive file=seed.iso,format=raw,media=cdrom,readonly=on -nic user,model=virtio-net-pci
+          grep -Fx 'VAIO_GUEST_TESTS_PASSED' <(tr -d '\r' < vm-evidence/serial.txt)
+      - name: Preserve VM evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-fedora45-vm-evidence
+          path: vm-evidence/
+          retention-days: 7

@@ -20,3 +20,23 @@ O laboratório valida o software em um contêiner Fedora sobre runner Ubuntu, n�
 - [Benchmark sintetico — execucao 1](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/48985268983): CPU, memoria, disco e smoke Vulkan por software.
 
 A ISO usa a definicao upstream Fedora KIWI f45, perfil KDE-Desktop-Live, mais overlay em /opt/vaio-gaming-kit. A rotina de teste no Live e limitada a uma VM QEMU com identificador DMI VAIO-LIVE-CI. Nao executa ajustes de hardware, instalacao automatica ou formatacao. Steam, LSFG-VK e arquivos licenciados sao configurados apos o login; a aparencia macOS e opcional no Control Center. A composicao depende de espaco livre e da disponibilidade do upstream. Os benchmarks sinteticos NAO medem a Vega 8 e NAO estimam FPS de PoE. Boot UEFI sem Secure Boot nao equivale a instalacao validada. Nao grave uma ISO experimental no notebook antes de validar instalacao/reinicio em disco virtual e fazer backup externo.
+
+## Progresso adicional — 12/12/2026
+
+- [Benchmark sintetico aprovado (run 48987142907)](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/48987142907) — [relatorio de medidas](reports/2026-12-12-synthetic.md).
+- [Fedora Cloud VM — terceira tentativa](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/48987205633): nova instrumentacao e DNF nao interativo.
+- A composicao KIWI [em curso](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/48985193483) nao foi interrompida pelas novas alteracoes.
+- [Verificacao independente de firmware](.github/workflows/candidate-firmware.yml): dispara somente apos sucesso da composicao em main, verifica SHA256 e tenta boot com OVMF e chaves inscritas. Nao equivale a certificacao de Secure Boot no VAIO.
+- [Laboratorio de instalacao](ci/install-lab.sh) e [verificador pos-instalacao](ci/verify-installed.sh): teste interativo Anaconda em disco QCOW2 exclusivo, seguido de boot sem ISO. A documentacao oficial do Anaconda informa que Kickstart nao e suportado na instalacao por Live ISO. Nao ha autoinstalacao na nossa imagem.
+
+### Teste interativo de instalacao (somente apos candidato aprovado)
+
+Em um host Linux com QEMU, OVMF, interface grafica e acesso a KVM (opcional), execute:
+```bash
+bash ci/install-lab.sh /caminho/VAIO-Fedora45-KDE-RC2.iso /caminho/SHA256SUMS ./novo-lab install
+```
+Instale pelo Anaconda no unico disco virtual de 64 GiB e desligue. Depois:
+```bash
+bash ci/install-lab.sh /caminho/VAIO-Fedora45-KDE-RC2.iso /caminho/SHA256SUMS ./novo-lab reboot
+```
+No Fedora instalado, copie `ci/verify-installed.sh` e execute como usuario normal. Confirme manualmente login KDE, tema/restore e reboot. O verificador coleta evidencias de pacotes e integridade; nao certifica performance ou a instalacao por si so. Nenhum disco fisico deve ser conectado a VM. Os parametros opcionais `VAIO_VM_CPUS=16 VAIO_VM_RAM_MIB=16384` exigem recursos suficientes no host. Nao use esses limites no proprio VAIO de 16 GiB.

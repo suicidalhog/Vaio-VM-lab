@@ -15,7 +15,7 @@ if root.tag != "image":
     raise SystemExit("Unexpected KIWI root element")
 if not any(profile in p.read_text(errors="replace") for p in upstream.rglob("*.xml")) and profile not in description.read_text():
     raise SystemExit("KDE-Desktop-Live profile not found")
-packages = """gamescope mangohud gamemode goverlay vulkan-tools mesa-vulkan-drivers qt6-qtbase qt6-qtdeclarative lm_sensors python3 python3-tkinter git stress-ng btop nvtop pciutils flatpak""".split()
+packages = """gamescope mangohud gamemode goverlay vulkan-tools mesa-vulkan-drivers qt6-qtbase qt6-qtdeclarative lm_sensors python3 python3-tkinter git stress-ng btop nvtop pciutils flatpak xorg-x11-server-Xvfb xorg-x11-xauth""".split()
 section = etree.SubElement(root, "packages", type="image", profiles=profile)
 for name in packages:
     etree.SubElement(section, "package", name=name)
@@ -46,3 +46,49 @@ launcher.write_text('#!/usr/bin/env bash\nexec bash /opt/vaio-gaming-kit/setup.s
 launcher.chmod(0o755)
 # Keep default KDE theme and layout until the user explicitly applies macOS style.
 print("Prepared", profile, "with", len(packages), "packages and VAIO first-run launcher")
+
+# Automated live QA is gated by the exact DMI product of our disposable QEMU guest.
+# No autoinstall, no power changes, and no execution on the physical VAIO.
+import hashlib
+manifest = target / "PAYLOAD.sha256"
+manifest.write_text("".join(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n" for p in sorted(target.iterdir()) if p.is_file()))
+test = overlay / "usr/local/libexec/vaio-live-qa"
+test.parent.mkdir(parents=True, exist_ok=True)
+test.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+[[ $(cat /sys/class/dmi/id/product_name 2>/dev/null) == VAIO-LIVE-CI ]] || exit 0
+exec >/dev/ttyS0 2>&1
+trap 'rc=$?; echo VAIO_LIVE_TEST_EXIT=$rc; systemctl --no-block poweroff || true' EXIT
+echo VAIO_LIVE_STARTED
+cat /etc/os-release
+uname -r
+findmnt /
+free -h
+swapon --show
+systemctl is-active display-manager.service
+cd /opt/vaio-gaming-kit
+sha256sum -c PAYLOAD.sha256
+rpm -q gamescope mangohud gamemode goverlay vulkan-tools mesa-vulkan-drivers qt6-qtbase qt6-qtdeclarative lm_sensors python3-tkinter stress-ng btop nvtop
+for p in gamescope mangohud goverlay gamemoderun; do command -v "$p"; done
+useradd -m -s /bin/bash vaioqa
+runuser -u vaioqa -- bash -c 'bash /opt/vaio-gaming-kit/setup.sh --profiles-only && xvfb-run -a -s "-screen 0 2560x1440x24" "$HOME/.local/bin/vaio-control-center" --smoke-test'
+echo VAIO_LIVE_TESTS_PASSED
+""")
+test.chmod(0o755)
+unit = overlay / "etc/systemd/system/vaio-live-qa.service"
+unit.parent.mkdir(parents=True, exist_ok=True)
+unit.write_text("""[Unit]
+Description=VAIO disposable QEMU live smoke test
+ConditionVirtualization=vm
+ConditionPathExists=/dev/ttyS0
+After=display-manager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/vaio-live-qa
+TimeoutStartSec=180
+[Install]
+WantedBy=graphical.target
+""")
+link = unit.parent / "graphical.target.wants" / unit.name
+link.parent.mkdir(parents=True, exist_ok=True)
+link.symlink_to("../"+unit.name)

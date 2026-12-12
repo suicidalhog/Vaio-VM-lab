@@ -1,0 +1,78 @@
+name: VAIO candidate - independent UEFI Secure Boot configuration
+on:
+  workflow_run:
+    workflows:
+      - VAIO KDE 45 - KIWI ISO build and boot QA
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      compose_run_id:
+        description: Successful KIWI compose run ID from this repository
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  firmware-check:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Validate originating run
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.compose_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '. | {conclusion,head_branch,path,head_sha}' > source.json
+          jq -e '.conclusion=="success" and .head_branch=="main" and .path==".github/workflows/vaio-iso.yml"' source.json
+          mkdir evidence
+          cp source.json evidence/
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC2-BOOT-CANDIDATE
+          path: candidate
+          run-id: ${{ github.event.workflow_run.id || inputs.compose_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify candidate and prepare enrolled-key UEFI
+        run: |
+          set -euo pipefail
+          iso=candidate/VAIO-Fedora45-KDE-RC2.iso
+          test -f "$iso" && test ! -L "$iso"
+          hash=$(sha256sum "$iso" | cut -d' ' -f1)
+          grep -Fx "$hash  $(basename "$iso")" candidate/SHA256SUMS | tee evidence/verified-checksum.txt
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf
+          code=/usr/share/OVMF/OVMF_CODE_4M.ms.fd
+          vars=/usr/share/OVMF/OVMF_VARS_4M.ms.fd
+          test -f "$code" && test -f "$vars"
+          sha256sum "$code" "$vars" > evidence/firmware-sha256.txt
+          cp "$vars" secure-vars.fd
+      - name: Boot under enrolled-key OVMF configuration
+        run: |
+          set -euo pipefail
+          accel=tcg; cpu=max
+          if sudo test -c /dev/kvm; then accel=kvm; cpu=host; fi
+          printf 'accel=%s\ncpu=%s\nfirmware=OVMF_4M.ms\nSMM=on\nsecure_pflash=on\n' "$accel" "$cpu" > evidence/boot-config.txt
+          set +e
+          sudo timeout 20m qemu-system-x86_64 -machine "q35,accel=$accel,smm=on" -global driver=cfi.pflash01,property=secure,value=on -cpu "$cpu" -smp 4 -m 6144 -display none -vga virtio -serial file:"$PWD/evidence/serial.txt" -monitor none -no-reboot -smbios type=1,manufacturer=VAIO-CI,product=VAIO-LIVE-CI -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.ms.fd -drive if=pflash,format=raw,file=secure-vars.fd -cdrom candidate/VAIO-Fedora45-KDE-RC2.iso -boot d -nic none
+          rc=$?
+          set -e
+          printf 'qemu_exit=%s\n' "$rc" | tee evidence/qemu-exit.txt
+          test "$rc" = 0
+          tr -d '\r' < evidence/serial.txt > evidence/serial-normalized.txt
+          grep -Fx VAIO_LIVE_TESTS_PASSED evidence/serial-normalized.txt
+          grep -Fx VAIO_LIVE_TEST_EXIT=0 evidence/serial-normalized.txt
+          # Configuration smoke is not proof of the in-guest SecureBoot variable.
+          printf '%s\n' 'Enrolled-key firmware boot smoke passed. Guest SecureBoot enforcement remains unverified unless separately measured; no installed disk test.' > evidence/STATUS.txt
+      - name: Upload independent evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-enrolled-key-uefi-evidence
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn

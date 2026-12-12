@@ -18,9 +18,10 @@ git -C /tmp/mangohud-source submodule update --init --recursive
 git -C /tmp/mangohud-source rev-parse HEAD | tee "$out/source-revision.txt"
 test "$(cat "$out/source-revision.txt")" = "$revision"
 git -C /tmp/mangohud-source submodule status --recursive > "$out/submodules.txt"
+# Keep assertions enabled: the test must not hide the original defect.
 grep -nE 'Plot(Histogram|Lines)\("##plot_' /tmp/mangohud-source/src/overlay.cpp | tee "$out/fix-evidence.txt"
 test "$(wc -l < "$out/fix-evidence.txt")" -ge 2
-meson setup /tmp/mangohud-source/build /tmp/mangohud-source --prefix=/usr/local -Dwith_xnvctrl=disabled -Dwith_nvml=disabled -Dmangoplot=false 2>&1 | tee "$out/meson.log"
+meson setup /tmp/mangohud-source/build /tmp/mangohud-source --prefix=/usr/local -Dwith_xnvctrl=disabled -Dwith_nvml=disabled -Dmangoplot=disabled -Db_ndebug=false 2>&1 | tee "$out/meson.log"
 ninja -C /tmp/mangohud-source/build -j 4 2>&1 | tee "$out/build.log"
 # Remove the distribution RPM only in this disposable container to avoid duplicate Vulkan layers.
 rpm -e mangohud

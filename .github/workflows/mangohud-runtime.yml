@@ -1,0 +1,31 @@
+name: VAIO MangoHud runtime and CSV integration
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ci/mangohud-runtime.sh'
+      - '.github/workflows/mangohud-runtime.yml'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Real capture in Fedora 45 (CPU Vulkan)
+        run: |
+          set -euo pipefail
+          bash -n ci/mangohud-runtime.sh
+          mkdir evidence
+          docker run --rm --cpus=4 --memory=6g -v "$PWD:/src:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 bash /src/ci/mangohud-runtime.sh
+      - name: Preserve capture, analysis and failure logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-mangohud-runtime-evidence
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: warn

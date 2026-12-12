@@ -44,20 +44,20 @@ if serial --unit=0 --speed=115200; then
 fi
 search ${search_params}
 menuentry "Start Fedora VAIO Live" {
-    linux ($root)${bootpath}/${kernel_file} ${boot_options}
-    initrd ($root)${bootpath}/${initrd_file}
+    linux ($$root)${bootpath}/${kernel_file} ${boot_options}
+    initrd ($$root)${bootpath}/${initrd_file}
 }
 menuentry "Test media and start Fedora VAIO Live" {
-    linux ($root)${bootpath}/${kernel_file} ${boot_options} rd.live.check
-    initrd ($root)${bootpath}/${initrd_file}
+    linux ($$root)${bootpath}/${kernel_file} ${boot_options} rd.live.check
+    initrd ($$root)${bootpath}/${initrd_file}
 }
 menuentry "Start Fedora VAIO Live - basic graphics" {
-    linux ($root)${bootpath}/${kernel_file} ${boot_options} nomodeset
-    initrd ($root)${bootpath}/${initrd_file}
+    linux ($$root)${bootpath}/${kernel_file} ${boot_options} nomodeset
+    initrd ($$root)${bootpath}/${initrd_file}
 }
 menuentry "VAIO Live diagnostics - serial console" {
-    linux ($root)${bootpath}/${kernel_file} ${boot_options} console=tty0 console=ttyS0,115200n8 rd.debug
-    initrd ($root)${bootpath}/${initrd_file}
+    linux ($$root)${bootpath}/${kernel_file} ${boot_options} console=tty0 console=ttyS0,115200n8 rd.debug
+    initrd ($$root)${bootpath}/${initrd_file}
 }
 """)
 (upstream.parent / "evidence" / "grub-vaio.template.txt").write_text(template.read_text())

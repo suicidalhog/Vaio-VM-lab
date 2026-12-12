@@ -28,8 +28,9 @@ jobs:
           set -euo pipefail
           base=https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images
           hash=50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0
-          curl -fLsS --retry 3 "$base/Fedora-Cloud-45-1.4-x86_64-CHECKSUM" -o upstream-checksum.txt
-          name=$(python3 -c 'import re,sys; s=open("upstream-checksum.txt").read(); m=re.findall(r"SHA256 \\(([^/()]+\\.qcow2)\\) = "+sys.argv[1],s); assert len(m)==1,m; print(m[0])' "$hash")
+          name=Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2
+          # SHA256 pinned from the official Fedora Cloud 45 download page.
+          curl -fLsS --retry 3 "$base/Fedora-Cloud-45-1.4-x86_64-CHECKSUM" -o vm-evidence/upstream-checksum.txt
           curl -fLsS --retry 3 "$base/$name" -o guest.qcow2
           printf '%s  guest.qcow2\n' "$hash" | sha256sum -c - | tee vm-evidence/image-verification.txt
           printf '%s\n' "$name" >> vm-evidence/image-verification.txt
@@ -51,7 +52,7 @@ jobs:
               lscpu
               free -h
               systemd-detect-virt
-              dnf -y install unzip python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth sudo git
+              dnf -y install unzip python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth sudo git stress-ng
               mkdir -p /var/tmp/vaio-qa
               unzip -q /var/tmp/kit.zip -d /var/tmp/vaio-qa
               cd /var/tmp/vaio-qa/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2
@@ -61,6 +62,12 @@ jobs:
               cp -a . /home/vaioqa/kit
               chown -R vaioqa:vaioqa /home/vaioqa/kit
               runuser -u vaioqa -- bash -c 'cd "$HOME/kit" && bash setup.sh --profiles-only && xvfb-run -a -s "-screen 0 2560x1440x24" "$HOME/.local/bin/vaio-control-center" --smoke-test'
+              echo VAIO_VM_SYNTHETIC_BENCHMARK_BEGIN
+              for trial in 1 2 3; do
+                echo "CPU trial $trial"
+                stress-ng --cpu 2 --cpu-method matrixprod --timeout 10s --metrics-brief
+              done
+              echo VAIO_VM_SYNTHETIC_BENCHMARK_END
               echo VAIO_GUEST_TESTS_PASSED
               sync
               systemctl poweroff

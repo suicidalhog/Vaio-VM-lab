@@ -21,9 +21,9 @@ jobs:
           docker run --rm --cpus=4 --memory=6g -v "$PWD/benchmark-evidence:/evidence" registry.fedoraproject.org/fedora:45 bash -c '
             set -euo pipefail
             cat /etc/os-release > /evidence/os.txt
+            dnf -y install util-linux stress-ng fio vulkan-tools mesa-vulkan-drivers xorg-x11-server-Xvfb xorg-x11-xauth mangohud 2>&1 | tee /evidence/packages.log
             lscpu > /evidence/cpu.txt
             cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max > /evidence/cgroup.txt
-            dnf -y install stress-ng fio vulkan-tools mesa-vulkan-drivers xorg-x11-server-Xvfb xorg-x11-xauth mangohud 2>&1 | tee /evidence/packages.log
             printf "%s\n" "Hosted runner / container, capped at 4 vCPUs and 6 GiB. CPU and disk not equivalent to VAIO. No physical GPU." > /evidence/README.txt
             for trial in 1 2 3; do
               stress-ng --cpu 2 --cpu-method matrixprod --timeout 10s --metrics-brief 2>&1 | tee "/evidence/cpu-$trial.txt"

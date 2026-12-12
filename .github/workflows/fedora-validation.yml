@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 35
     if: ${{ !cancelled() }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Verify archive
         run: |
           test -f VAIO_VM_Lab_RC2.zip || { echo "::error::Upload VAIO_VM_Lab_RC2.zip to repository root first"; exit 1; }
@@ -38,10 +38,13 @@ jobs:
               dnf repoquery --available "$p" || echo "QUERY_ERROR: $p"
             done 2>&1 | tee /evidence/packages.txt
             vulkaninfo --summary >/evidence/vulkan.txt 2>&1 || true
+            dnf -y install gamescope mangohud mangohud.i686 goverlay gamemode gamemode.i686 mesa-vulkan-drivers.i686 mesa-dri-drivers.x86_64 mesa-dri-drivers.i686 qt6-qtdeclarative qt6-qtbase lm_sensors stress-ng btop nvtop 2>&1 | tee /evidence/gaming-install.txt
+            rpm -q gamescope mangohud mangohud.i686 goverlay gamemode gamemode.i686 mesa-vulkan-drivers.i686 mesa-dri-drivers.x86_64 mesa-dri-drivers.i686 qt6-qtdeclarative qt6-qtbase lm_sensors stress-ng btop nvtop | tee /evidence/gaming-rpms.txt
+            for p in gamescope mangohud goverlay gamemoderun btop nvtop; do command -v "$p" || exit 1; done
           '
       - name: Export evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: vaio-fedora45-software-evidence
           path: ci-evidence/

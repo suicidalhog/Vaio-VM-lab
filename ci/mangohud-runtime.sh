@@ -7,7 +7,7 @@ trap 'rc=$?; for f in "$out"/baseline-render.log "$out"/render.log; do if [[ -f 
 ulimit -c 0
 mkdir -p "$out"/capture/synthetic/baseline/vkcube
 dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers mangohud xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon 2>&1 | tee "$out/packages.log"
-dnf repoquery --available --showduplicates mangohud 2>&1 | tee "$out/mangohud-available.txt"
+dnf repoquery --available mangohud 2>&1 | tee "$out/mangohud-available.txt" || echo "Optional package inventory unavailable"
 rpm -q mangohud | tee "$out/mangohud-installed.txt"
 echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  /src/VAIO_VM_Lab_RC2.zip' | sha256sum -c -
 unzip -q /src/VAIO_VM_Lab_RC2.zip -d /tmp/kit

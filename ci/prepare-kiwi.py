@@ -37,11 +37,6 @@ if not all(v in original for v in ("${kernel_file}", "${initrd_file}", "${boot_o
 template.write_text("""set default=0
 set timeout=10
 set timeout_style=menu
-terminal_input console
-terminal_output console
-if serial --unit=0 --speed=115200; then
-    terminal_output --append serial
-fi
 search ${search_params}
 menuentry "Start Fedora VAIO Live" {
     linux ($$root)${bootpath}/${kernel_file} ${boot_options}
@@ -173,3 +168,10 @@ early_script.chmod(0o755)
 early_link = early.parent / "multi-user.target.wants" / early.name
 early_link.parent.mkdir(parents=True, exist_ok=True)
 early_link.symlink_to("../"+early.name)
+
+# The Live image starts with a fresh machine-id. systemd's first-boot
+# preset sweep would otherwise remove the manually created wants links.
+# Only the two QA units are enabled here; their QEMU DMI guards stay intact.
+preset = overlay / "etc/systemd/system-preset/00-vaio-live-qa.preset"
+preset.parent.mkdir(parents=True, exist_ok=True)
+preset.write_text("enable vaio-live-early.service\nenable vaio-live-qa.service\n")

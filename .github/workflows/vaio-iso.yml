@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/vaio-iso.yml'
       - 'ci/prepare-kiwi.py'
+      - 'ci/qemu-probe.py'
       - 'VAIO_VM_Lab_RC2.zip'
 permissions:
   contents: read
@@ -71,18 +72,60 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" iso-out
           (cd iso-out && sha256sum -c SHA256SUMS)
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 ovmf
-      - name: UEFI boot of the custom Live ISO with no target disk
+          sudo apt-get install -y qemu-system-x86 ovmf grub-common xorriso mtools
+      - name: Audit actual ISO GRUB files and extract kernel for diagnostics
         run: |
           set -euo pipefail
-          accel=tcg; cpu=max
-          if sudo test -c /dev/kvm; then accel=kvm; cpu=host; fi
-          printf 'accelerator=%s\ncpu=%s\nvcpus=4\nram=6144MiB\n' "$accel" "$cpu" > iso-work/evidence/boot-config.txt
-          cp /usr/share/OVMF/OVMF_VARS_4M.fd iso-vars.fd
-          sudo timeout 20m qemu-system-x86_64 -machine q35,accel="$accel" -cpu "$cpu" -smp 4 -m 6144 -display none -vga virtio -serial file:"$PWD/iso-work/evidence/live-serial.txt" -monitor none -no-reboot -smbios type=1,manufacturer=VAIO-CI,product=VAIO-LIVE-CI -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=iso-vars.fd -cdrom iso-out/VAIO-Fedora45-KDE-RC2.iso -boot d -nic none
-          grep -Fx VAIO_LIVE_TESTS_PASSED <(tr -d '\r' < iso-work/evidence/live-serial.txt)
-          grep -Fx VAIO_LIVE_TEST_EXIT=0 <(tr -d '\r' < iso-work/evidence/live-serial.txt)
+          mkdir -p iso-work/evidence/grub iso-work/diagnostic-kernel
+          iso=iso-out/VAIO-Fedora45-KDE-RC2.iso
+          xorriso -indev "$iso" -find / -name grub.cfg -exec lsdl -- > iso-work/evidence/grub/list.txt 2>&1
+          found=0; failed=0
+          for path in /boot/grub2/grub.cfg /EFI/BOOT/grub.cfg /EFI/fedora/grub.cfg; do
+            name=$(echo "$path" | tr / _)
+            dest="iso-work/evidence/grub/$name"
+            if xorriso -osirrox on -indev "$iso" -extract "$path" "$dest" >> iso-work/evidence/grub/extract.log 2>&1; then
+              found=$((found+1))
+              if ! grub-script-check "$dest" >> iso-work/evidence/grub/syntax.log 2>&1; then failed=$((failed+1)); fi
+            fi
+          done
+          printf 'found=%s\nfailed=%s\n' "$found" "$failed" | tee iso-work/evidence/grub/result.txt
+          # Extract both files only for a separate diagnostic path, never release criteria.
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/linux iso-work/diagnostic-kernel/linux > iso-work/evidence/grub/kernel-extract.log 2>&1 || true
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/initrd iso-work/diagnostic-kernel/initrd >> iso-work/evidence/grub/kernel-extract.log 2>&1 || true
+          printf 'source_commit=%s\n' "$GITHUB_SHA" > iso-out/BUILD.txt
+      - name: Native UEFI boot and separate direct-kernel diagnostic on failure
+        run: |
+          set -euo pipefail
+          iso=iso-out/VAIO-Fedora45-KDE-RC2.iso
+          python3 -m py_compile ci/qemu-probe.py
+          rc=0
+          sudo python3 ci/qemu-probe.py --iso "$iso" --evidence iso-work/evidence/native --timeout 600 || rc=$?
+          if (( rc != 0 )); then
+            if [[ -s iso-work/diagnostic-kernel/linux && -s iso-work/diagnostic-kernel/initrd ]]; then
+              sudo python3 ci/qemu-probe.py --iso "$iso" --evidence iso-work/evidence/direct --timeout 360 --kernel iso-work/diagnostic-kernel/linux --initrd iso-work/diagnostic-kernel/initrd || true
+            fi
+            echo "::error::Native boot acceptance failed. Direct kernel probe cannot approve ISO."
+            exit 1
+          fi
+          grep -Fx 'failed=0' iso-work/evidence/grub/result.txt
+          grep -Eq '^found=[1-9][0-9]*$' iso-work/evidence/grub/result.txt
           printf 'UEFI live smoke passed; installation and Secure Boot NOT tested\n' > iso-out/STATUS.txt
+      - name: Preserve composed ISO on test failure (NOT approved)
+        if: failure()
+        run: |
+          if [[ -s iso-out/VAIO-Fedora45-KDE-RC2.iso && -s iso-out/SHA256SUMS ]]; then
+            (cd iso-out && sha256sum -c SHA256SUMS)
+            printf 'EXPERIMENTAL - BOOT NOT APPROVED - DO NOT INSTALL ON PHYSICAL HARDWARE\n' > iso-out/STATUS.txt
+          fi
+      - name: Upload experimental ISO only when boot or audit fails
+        if: failure() && hashFiles('iso-out/STATUS.txt') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: VAIO-Fedora45-KDE-RC2-EXPERIMENTAL-UNAPPROVED
+          path: iso-out/
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
       - name: Publish boot-tested candidate ISO
         uses: actions/upload-artifact@v6
         with:

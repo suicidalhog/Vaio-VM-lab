@@ -1,0 +1,56 @@
+name: Fedora 45 - synthetic benchmarks (not VAIO FPS)
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/fedora-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: CPU, RAM, disk and software Vulkan tests
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-evidence
+          docker run --rm --cpus=4 --memory=6g -v "$PWD/benchmark-evidence:/evidence" registry.fedoraproject.org/fedora:45 bash -c '
+            set -euo pipefail
+            cat /etc/os-release > /evidence/os.txt
+            lscpu > /evidence/cpu.txt
+            cat /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory.max > /evidence/cgroup.txt
+            dnf -y install stress-ng fio vulkan-tools mesa-vulkan-drivers xorg-x11-server-Xvfb xorg-x11-xauth mangohud 2>&1 | tee /evidence/packages.log
+            printf "%s\n" "Hosted runner / container, capped at 4 vCPUs and 6 GiB. CPU and disk not equivalent to VAIO. No physical GPU." > /evidence/README.txt
+            for trial in 1 2 3; do
+              stress-ng --cpu 2 --cpu-method matrixprod --timeout 10s --metrics-brief 2>&1 | tee "/evidence/cpu-$trial.txt"
+              stress-ng --vm 1 --vm-bytes 256M --timeout 10s --metrics-brief 2>&1 | tee "/evidence/memory-$trial.txt"
+            done
+            for trial in 1 2 3; do
+              fio --name=ci-seq-write --filename=/tmp/vaio-ci-fio.bin --size=256m --rw=write --bs=1m --direct=1 --ioengine=sync --end_fsync=1 --output-format=json --output="/evidence/disk-write-$trial.json"
+              fio --name=ci-seq-read --filename=/tmp/vaio-ci-fio.bin --size=256m --rw=read --bs=1m --direct=1 --ioengine=sync --output-format=json --output="/evidence/disk-read-$trial.json"
+            done
+            rm -f /tmp/vaio-ci-fio.bin
+            icd=$(find /usr/share/vulkan/icd.d -maxdepth 1 -name "lvp_icd*.json" | head -n 1)
+            test -n "$icd"
+            export VK_DRIVER_FILES="$icd"
+            vulkaninfo --summary 2>&1 | tee /evidence/vulkan.txt
+            grep -qi "llvmpipe" /evidence/vulkan.txt
+            # This is a bounded render smoke test, not a GPU FPS benchmark.
+            set +e
+            xvfb-run -a -s "-screen 0 1280x720x24" timeout 45s vkcube --c 240 > /evidence/vkcube.txt 2>&1
+            rc=$?
+            set -e
+            printf "software_vulkan_render_exit=%s\n" "$rc" | tee /evidence/vulkan-render-status.txt
+            test "$rc" = 0
+          '
+      - name: Export raw synthetic results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-synthetic-benchmark-evidence
+          path: benchmark-evidence/
+          retention-days: 7

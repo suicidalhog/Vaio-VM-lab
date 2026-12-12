@@ -39,9 +39,6 @@ set timeout=10
 set timeout_style=menu
 terminal_input console
 terminal_output console
-if serial --unit=0 --speed=115200; then
-    terminal_output --append serial
-fi
 search ${search_params}
 menuentry "Start Fedora VAIO Live" {
     linux ($$root)${bootpath}/${kernel_file} ${boot_options}
@@ -135,6 +132,7 @@ unit.write_text("""[Unit]
 Description=VAIO disposable QEMU live smoke test
 ConditionVirtualization=vm
 ConditionPathExists=/dev/ttyS0
+ConditionKernelCommandLine=!vaio.qa.disable
 After=display-manager.service
 [Service]
 Type=oneshot
@@ -173,3 +171,10 @@ early_script.chmod(0o755)
 early_link = early.parent / "multi-user.target.wants" / early.name
 early_link.parent.mkdir(parents=True, exist_ok=True)
 early_link.symlink_to("../"+early.name)
+
+# Fedora's first-boot preset-all removed both manually created .wants symlinks.
+# Explicit early preset entries are needed for the test units; execution still
+# requires our disposable VM's exact DMI product. No changes to other presets.
+preset = overlay / "usr/lib/systemd/system-preset/00-vaio-ci.preset"
+preset.parent.mkdir(parents=True, exist_ok=True)
+preset.write_text("enable vaio-live-early.service\nenable vaio-live-qa.service\n")

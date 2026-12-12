@@ -1,0 +1,49 @@
+name: Fedora 45 - VAIO software validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'VAIO_VM_Lab_RC2.zip'
+      - '.github/workflows/fedora-validation.yml'
+permissions:
+  contents: read
+jobs:
+  software:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    if: ${{ !cancelled() }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify archive
+        run: |
+          test -f VAIO_VM_Lab_RC2.zip || { echo "::error::Upload VAIO_VM_Lab_RC2.zip to repository root first"; exit 1; }
+          echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  VAIO_VM_Lab_RC2.zip' | sha256sum -c -
+          unzip -q VAIO_VM_Lab_RC2.zip
+          mkdir -p ci-evidence
+      - name: Run Fedora validation in container
+        run: |
+          docker run --rm -v "$PWD/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2:/kit:ro" -v "$PWD/ci-evidence:/evidence" registry.fedoraproject.org/fedora:45 bash -c '
+            set -euo pipefail
+            cat /etc/os-release | tee /evidence/os.txt
+            dnf -y install python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth git sudo util-linux vulkan-tools mesa-vulkan-drivers 2>&1 | tee /evidence/dnf.txt
+            cd /kit
+            sha256sum -c SHA256SUMS | tee /evidence/checksums.txt
+            bash self-test.sh 2>&1 | tee /evidence/self-test.txt
+            useradd -m -s /bin/bash vaioqa
+            cp -a /kit /home/vaioqa/kit
+            chown -R vaioqa:vaioqa /home/vaioqa/kit
+            runuser -u vaioqa -- bash -c '"'"'cd "$HOME/kit" && bash setup.sh --profiles-only && bash setup.sh --profiles-only && test -x "$HOME/.local/bin/vaio-control-center" && test -x "$HOME/.local/bin/vaio-gaming" && test -s "$HOME/.local/share/applications/vaio-control-center.desktop" && xvfb-run -a -s "-screen 0 2560x1440x24" "$HOME/.local/bin/vaio-control-center" --smoke-test'"'"' 2>&1 | tee /evidence/install-gui.txt
+            for p in gamescope mangohud goverlay gamemode vulkan-tools mesa-vulkan-drivers.x86_64 mesa-vulkan-drivers.i686 mesa-dri-drivers.x86_64 mesa-dri-drivers.i686 python3-tkinter lm_sensors stress-ng btop nvtop qt6-qtdeclarative qt6-qtbase; do
+              echo "=== $p ==="
+              dnf repoquery --available "$p" || echo "QUERY_ERROR: $p"
+            done 2>&1 | tee /evidence/packages.txt
+            vulkaninfo --summary >/evidence/vulkan.txt 2>&1 || true
+          '
+      - name: Export evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vaio-fedora45-software-evidence
+          path: ci-evidence/
+          if-no-files-found: warn
+          retention-days: 7

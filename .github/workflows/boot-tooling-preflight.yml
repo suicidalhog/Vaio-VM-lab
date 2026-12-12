@@ -1,0 +1,25 @@
+name: VAIO boot tooling preflight
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ci/test-boot-tools.py'
+      - 'ci/qemu-probe.py'
+      - 'ci/prepare-kiwi.py'
+      - '.github/workflows/boot-tooling-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test generated boot template and probe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y grub-common python3-lxml
+          /usr/bin/python3 -m py_compile ci/prepare-kiwi.py ci/qemu-probe.py ci/test-boot-tools.py
+          /usr/bin/python3 ci/test-boot-tools.py

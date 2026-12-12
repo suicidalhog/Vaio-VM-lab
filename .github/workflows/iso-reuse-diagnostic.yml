@@ -1,0 +1,53 @@
+name: VAIO existing ISO - reuse diagnostic
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/iso-reuse-diagnostic.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reuse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC2-EXPERIMENTAL-UNAPPROVED
+          path: candidate
+          run-id: 49016500740
+          github-token: ${{ github.token }}
+      - name: Verify original ISO and extract kernel
+        run: |
+          set -euo pipefail
+          mkdir -p evidence kernel
+          iso=candidate/VAIO-Fedora45-KDE-RC2.iso
+          echo 'd3691518c3be514e625dad907578e64f2b5587ddfa2077c936bf24ef795f805e  candidate/VAIO-Fedora45-KDE-RC2.iso' | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf xorriso
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/linux kernel/linux
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/initrd kernel/initrd
+      - name: Force existing QA units in direct kernel boot (diagnostic only)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path("ci/qemu-probe.py")
+          s=p.read_text()
+          old="console=tty0 console=ttyS0,115200n8 rd.debug"
+          assert s.count(old)==1
+          pathlib.Path("reuse-probe.py").write_text(s.replace(old,old+" systemd.wants=vaio-live-early.service systemd.wants=vaio-live-qa.service"))
+          PY
+          sudo python3 reuse-probe.py --iso candidate/VAIO-Fedora45-KDE-RC2.iso --evidence evidence/direct --timeout 420 --kernel kernel/linux --initrd kernel/initrd
+          echo 'Direct kernel diagnostic passed; not native boot acceptance.' > evidence/STATUS.txt
+      - name: Export evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-reuse-direct-diagnostic
+          path: evidence/
+          retention-days: 7

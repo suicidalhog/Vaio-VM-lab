@@ -18,6 +18,8 @@ class BootTools(unittest.TestCase):
             self.assertIn("gamescope",packages); self.assertIn("mokutil",packages)
             self.assertIn("mesa-vulkan-drivers.i686",packages)
             overlay=upstream/"root"
+            preset=overlay/"usr/lib/systemd/system-preset/00-vaio-ci.preset"
+            self.assertEqual(set(preset.read_text().splitlines()),{"enable vaio-live-early.service","enable vaio-live-qa.service"})
             payload=overlay/"opt/vaio-gaming-kit"
             subprocess.run(["sha256sum","-c","PAYLOAD.sha256"],cwd=payload,check=True)
             for script in [overlay/"usr/local/libexec/vaio-live-qa",overlay/"usr/local/libexec/vaio-live-early"]:

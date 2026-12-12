@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Real MangoHud capture on software Vulkan. Never interpret these data as VAIO FPS.
+set -euo pipefail
+out=/evidence
+mkdir -p "$out"/capture/poe2/baseline/synthetic
+dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers mangohud xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon 2>&1 | tee "$out/packages.log"
+echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  /src/VAIO_VM_Lab_RC2.zip' | sha256sum -c -
+unzip -q /src/VAIO_VM_Lab_RC2.zip -d /tmp/kit
+kit=/tmp/kit/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2
+(cd "$kit" && sha256sum -c SHA256SUMS) | tee "$out/kit-checksum.txt"
+icd=$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)
+test -n "$icd"
+useradd -m -s /bin/bash vaioqa
+mkdir -m 700 /tmp/vaio-runtime
+chown -R vaioqa:vaioqa /tmp/vaio-runtime "$out/capture"
+cat > /tmp/vaio-runtime/MangoHud.conf <<'CONF'
+fps
+frametime
+frame_timing
+cpu_stats
+ram
+autostart_log=1
+log_duration=6
+log_interval=100
+permit_upload=0
+output_folder=/evidence/capture/poe2/baseline/synthetic
+CONF
+chown vaioqa:vaioqa /tmp/vaio-runtime/MangoHud.conf
+chmod 600 /tmp/vaio-runtime/MangoHud.conf
+cp /tmp/vaio-runtime/MangoHud.conf "$out/capture-config.txt"
+# Capture the actual device used, not just the presence of an ICD file.
+runuser -u vaioqa -- env XDG_RUNTIME_DIR=/tmp/vaio-runtime VK_DRIVER_FILES="$icd" vulkaninfo --summary > "$out/vulkan.txt" 2>&1
+grep -qi llvmpipe "$out/vulkan.txt"
+rc=0
+runuser -u vaioqa -- env XDG_RUNTIME_DIR=/tmp/vaio-runtime VK_DRIVER_FILES="$icd" MANGOHUD_CONFIGFILE=/tmp/vaio-runtime/MangoHud.conf MANGOHUD=1 xvfb-run -a -s '-screen 0 1280x720x24' timeout -k 3s 18s mangohud vkcube > "$out/render.log" 2>&1 || rc=$?
+printf 'render_exit=%s\n' "$rc" | tee "$out/render-status.txt"
+# vkcube is intentionally bounded after the six-second recording.
+[[ "$rc" == 0 || "$rc" == 124 ]] || exit 1
+python3 "$kit/analyze.py" "$out/capture" | tee "$out/analysis.txt"
+python3 - "$out" <<'PY'
+import csv,json,math,pathlib,sys
+root=pathlib.Path(sys.argv[1])
+files=list((root/"capture").rglob("*.csv"))
+rows=list(csv.DictReader((root/"capture/comparison.csv").open()))
+valid=[r for r in rows if int(r["samples"])>=10 and float(r["mean_reported_fps"])>0 and float(r["p99_ms"])>0]
+result={"environment":"llvmpipe CPU renderer / Xvfb / container", "not_physical_vaio":True,"csv_files_excluding_summary":len([p for p in files if p.name!="comparison.csv"]),"parsed_logs":len(rows),"valid_logs":len(valid),"passed":bool(valid)}
+(root/"result.json").write_text(json.dumps(result,indent=2))
+print(json.dumps(result,indent=2))
+if not valid: raise SystemExit("No real MangoHud CSV with valid frametime and FPS")
+PY

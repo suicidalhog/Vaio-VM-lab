@@ -2,7 +2,10 @@
 # Real MangoHud capture on software Vulkan. Never interpret these data as VAIO FPS.
 set -euo pipefail
 out=/evidence
-mkdir -p "$out"/capture/poe2/baseline/synthetic
+# Preserve diagnostics even when a child aborts; runner must read all evidence.
+trap 'rc=$?; for f in "$out"/baseline-render.log "$out"/render.log; do if [[ -f "$f" ]]; then echo "=== $f ==="; tail -n 100 "$f"; fi; done; chmod -R a+rX "$out" || true; exit "$rc"' EXIT
+ulimit -c 0
+mkdir -p "$out"/capture/synthetic/baseline/vkcube
 dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers mangohud xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon 2>&1 | tee "$out/packages.log"
 echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  /src/VAIO_VM_Lab_RC2.zip' | sha256sum -c -
 unzip -q /src/VAIO_VM_Lab_RC2.zip -d /tmp/kit
@@ -23,7 +26,7 @@ autostart_log=1
 log_duration=6
 log_interval=100
 permit_upload=0
-output_folder=/evidence/capture/poe2/baseline/synthetic
+output_folder=/evidence/capture/synthetic/baseline/vkcube
 CONF
 chown vaioqa:vaioqa /tmp/vaio-runtime/MangoHud.conf
 chmod 600 /tmp/vaio-runtime/MangoHud.conf
@@ -31,6 +34,11 @@ cp /tmp/vaio-runtime/MangoHud.conf "$out/capture-config.txt"
 # Capture the actual device used, not just the presence of an ICD file.
 runuser -u vaioqa -- env XDG_RUNTIME_DIR=/tmp/vaio-runtime VK_DRIVER_FILES="$icd" vulkaninfo --summary > "$out/vulkan.txt" 2>&1
 grep -qi llvmpipe "$out/vulkan.txt"
+# Test the same unprivileged rendering path without MangoHud first.
+base_rc=0
+runuser -u vaioqa -- env XDG_RUNTIME_DIR=/tmp/vaio-runtime VK_DRIVER_FILES="$icd" xvfb-run -a -s '-screen 0 1280x720x24' timeout 30s vkcube --c 240 > "$out/baseline-render.log" 2>&1 || base_rc=$?
+printf 'baseline_render_exit=%s\n' "$base_rc" | tee "$out/baseline-status.txt"
+[[ "$base_rc" == 0 ]] || exit 1
 rc=0
 runuser -u vaioqa -- env XDG_RUNTIME_DIR=/tmp/vaio-runtime VK_DRIVER_FILES="$icd" MANGOHUD_CONFIGFILE=/tmp/vaio-runtime/MangoHud.conf MANGOHUD=1 xvfb-run -a -s '-screen 0 1280x720x24' timeout -k 3s 18s mangohud vkcube > "$out/render.log" 2>&1 || rc=$?
 printf 'render_exit=%s\n' "$rc" | tee "$out/render-status.txt"

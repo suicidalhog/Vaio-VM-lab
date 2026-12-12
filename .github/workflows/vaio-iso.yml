@@ -1,0 +1,101 @@
+name: VAIO KDE 45 - KIWI ISO build and boot QA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/vaio-iso.yml'
+      - 'ci/prepare-kiwi.py'
+      - 'VAIO_VM_Lab_RC2.zip'
+permissions:
+  contents: read
+concurrency:
+  group: vaio-iso-composition
+  cancel-in-progress: true
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare disposable hosted runner
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p iso-work/evidence iso-out
+          df -h > iso-work/evidence/disk-before.txt
+          # Remove only unused preinstalled SDKs on this disposable GitHub VM.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          sudo apt-get clean
+          df -h | tee iso-work/evidence/disk-after.txt
+          avail=$(df -PB1 "$PWD" | awk 'NR==2 {print $4}')
+          if (( avail < 25*1024*1024*1024 )); then
+            echo "::error::KIWI requires at least 25 GiB free in this experimental hosted build; use a larger disposable runner."
+            exit 1
+          fi
+          echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  VAIO_VM_Lab_RC2.zip' | sha256sum -c -
+          cp VAIO_VM_Lab_RC2.zip ci/prepare-kiwi.py iso-work/
+      - name: Compose custom Fedora 45 KDE Live in disposable build container
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD/iso-work:/work" registry.fedoraproject.org/fedora:45 bash -c '
+            set -euo pipefail
+            cd /work
+            dnf -y install kiwi kiwi-systemdeps-iso-media python3-lxml git unzip xorriso isomd5sum 2>&1 | tee evidence/build-deps.log
+            cat /etc/os-release > evidence/build-os.txt
+            kiwi-ng --version > evidence/kiwi-version.txt
+            git clone --depth 1 --branch f45 https://forge.fedoraproject.org/releng/kiwi-descriptions.git upstream 2>&1 | tee evidence/upstream-fetch.log
+            git -C upstream rev-parse HEAD > evidence/upstream-commit.txt
+            unzip -q VAIO_VM_Lab_RC2.zip
+            kit=/work/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2
+            (cd "$kit" && sha256sum -c SHA256SUMS && bash self-test.sh) 2>&1 | tee evidence/kit-tests.log
+            python3 prepare-kiwi.py upstream "$kit" 2>&1 | tee evidence/overlay.log
+            cp upstream/Fedora.kiwi evidence/custom.kiwi
+            kiwi-ng --profile KDE-Desktop-Live --kiwi-file Fedora.kiwi --type iso --debug --logfile /work/evidence/kiwi.log system build --description /work/upstream --target-dir /work/result 2>&1 | tee evidence/compose.log
+            mapfile -d "" images < <(find /work/result -maxdepth 2 -type f -name "*.iso" -print0)
+            test "${#images[@]}" = 1
+            iso="${images[0]}"
+            xorriso -indev "$iso" -report_el_torito plain 2>&1 | tee evidence/el-torito.txt
+            grep -Eiq "UEFI|EFI" evidence/el-torito.txt
+            checkisomd5 --verbose "$iso" > evidence/embedded-checksum.txt 2>&1 || echo "Internal checksum not verified; inspect report" >> evidence/embedded-checksum.txt
+            mv "$iso" /work/VAIO-Fedora45-KDE-RC2.iso
+            cd /work
+            sha256sum VAIO-Fedora45-KDE-RC2.iso > evidence/ISO.sha256
+          '
+      - name: Stage image and install QEMU
+        run: |
+          set -euo pipefail
+          sudo mv iso-work/VAIO-Fedora45-KDE-RC2.iso iso-out/
+          sudo cp iso-work/evidence/ISO.sha256 iso-out/SHA256SUMS
+          sudo chown -R "$(id -u):$(id -g)" iso-out
+          (cd iso-out && sha256sum -c SHA256SUMS)
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf
+      - name: UEFI boot of the custom Live ISO with no target disk
+        run: |
+          set -euo pipefail
+          accel=tcg; cpu=max
+          if sudo test -c /dev/kvm; then accel=kvm; cpu=host; fi
+          printf 'accelerator=%s\ncpu=%s\nvcpus=4\nram=6144MiB\n' "$accel" "$cpu" > iso-work/evidence/boot-config.txt
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd iso-vars.fd
+          sudo timeout 20m qemu-system-x86_64 -machine q35,accel="$accel" -cpu "$cpu" -smp 4 -m 6144 -display none -vga virtio -serial file:"$PWD/iso-work/evidence/live-serial.txt" -monitor none -no-reboot -smbios type=1,manufacturer=VAIO-CI,product=VAIO-LIVE-CI -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=iso-vars.fd -cdrom iso-out/VAIO-Fedora45-KDE-RC2.iso -boot d -nic none
+          grep -Fx VAIO_LIVE_TESTS_PASSED <(tr -d '\r' < iso-work/evidence/live-serial.txt)
+          grep -Fx VAIO_LIVE_TEST_EXIT=0 <(tr -d '\r' < iso-work/evidence/live-serial.txt)
+          printf 'UEFI live smoke passed; installation and Secure Boot NOT tested\n' > iso-out/STATUS.txt
+      - name: Publish boot-tested candidate ISO
+        uses: actions/upload-artifact@v6
+        with:
+          name: VAIO-Fedora45-KDE-RC2-BOOT-CANDIDATE
+          path: iso-out/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Export build and boot evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-kiwi-iso-evidence
+          path: iso-work/evidence/
+          retention-days: 7
+          if-no-files-found: warn

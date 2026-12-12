@@ -1,0 +1,49 @@
+name: VAIO installation lab - safety and syntax
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ci/install-lab.sh'
+      - 'ci/verify-installed.sh'
+      - '.github/workflows/install-lab-validation.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Shell syntax and preflight rejection tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n ci/install-lab.sh ci/verify-installed.sh
+          for script in ci/install-lab.sh ci/verify-installed.sh; do bash -n "$script"; done
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          printf 'fake ISO\n' > "$tmp/candidate.iso"
+          printf '%064d  candidate.iso\n' 0 > "$tmp/SHA256SUMS"
+          if bash ci/install-lab.sh "$tmp/candidate.iso" "$tmp/SHA256SUMS" "$tmp/lab"; then
+            echo "ERROR: checksum mismatch accepted"; exit 1
+          fi
+          test ! -e "$tmp/lab"
+          if bash ci/install-lab.sh "$tmp/missing.iso" "$tmp/SHA256SUMS" "$tmp/lab"; then
+            echo "ERROR: missing ISO accepted"; exit 1
+          fi
+          test ! -e "$tmp/lab"
+          # Stub host binaries to verify existing directory is refused before qemu execution.
+          mkdir "$tmp/bin" "$tmp/existing"
+          touch "$tmp/code.fd" "$tmp/vars.fd"
+          for cmd in qemu-system-x86_64 qemu-img; do
+            printf '#!/bin/sh\ntouch "%s/called"\nexit 99\n' "$tmp" > "$tmp/bin/$cmd"
+            chmod +x "$tmp/bin/$cmd"
+          done
+          (cd "$tmp" && sha256sum candidate.iso > SHA256SUMS)
+          if PATH="$tmp/bin:$PATH" OVMF_CODE="$tmp/code.fd" OVMF_VARS="$tmp/vars.fd" bash ci/install-lab.sh "$tmp/candidate.iso" "$tmp/SHA256SUMS" "$tmp/existing"; then
+            echo "ERROR: existing lab accepted"; exit 1
+          fi
+          test ! -e "$tmp/called"
+          echo "PASS: syntax, missing ISO, invalid checksum, existing lab rejection. No installer boot performed."

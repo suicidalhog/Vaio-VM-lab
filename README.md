@@ -76,3 +76,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC4 — integração aprovada em preflight
 
 [Resultados e limites](reports/2026-12-13-rc4-integration.md). Restauração KDE real em VM e backport MangoHud x86_64 (Vulkan por software) aprovados. O novo launcher mantém proteção contra versão afetada e multilib misturado; pacote local não é instalado automaticamente. [Composição RC4](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49133135897) e [instalação completa isolada RC3](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49132790308) iniciadas. Entrega física ainda bloqueada.
+
+## RC4: personalização integrada aprovada
+
+[Relatório atualizado](reports/2026-12-13-rc4-desktop-webui.md). Tema e restauração passaram diretamente na ISO RC4, UEFI e Secure Boot já aprovados. A interface do Anaconda está funcional, porém AT-SPI não expõe os controles internos. Nova automação usa seletores WebUI em VM restrita, com disco exclusivamente descartável. Teste real do launcher confirmou baseline e início do renderizador; captura por teclado permanece em teste. Entrega física ainda bloqueada.

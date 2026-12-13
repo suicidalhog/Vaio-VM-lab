@@ -3,17 +3,23 @@
 set -euo pipefail
 [[ -f /.dockerenv && $EUID == 0 ]] || { echo "Container required"; exit 2; }
 mkdir -p /evidence /packages /tmp/srpm
+trap 'rc=$?; echo "RPM build exit=$rc at line $LINENO"; chmod -R a+rX /evidence /packages || true; exit "$rc"' EXIT
+set -x
 dnf -y install rpm-build rpmdevtools dnf5-plugins fedora-gpg-keys python3 patch gcc-c++ libstdc++-static 2>&1 | tee /evidence/deps.log
 dnf download --source --destdir /tmp/srpm 'mangohud-0.8.3~rc1-4.fc45' 2>&1 | tee /evidence/download.log
-mapfile -t sources < <(find /tmp/srpm -maxdepth 1 -type f -name 'mangohud-*.src.rpm')
+find /tmp/srpm -maxdepth 2 -ls | tee /evidence/download-files.txt
+mapfile -t sources < <(find /tmp/srpm -maxdepth 2 -type f -name '*.src.rpm')
 [[ ${#sources[@]} == 1 ]]
 srpm=${sources[0]}
-[[ $(rpm -qp --qf '%{NAME} %{VERSION} %{RELEASE}' "$srpm") == 'mangohud 0.8.3~rc1 4.fc45' ]]
+rpm -qp --qf '%{NAME} %{VERSION} %{RELEASE}\n' "$srpm" | tee /evidence/source-nevra.txt
+[[ $(cat /evidence/source-nevra.txt) == 'mangohud 0.8.3~rc1 4.fc45' ]]
+rpm -ql fedora-gpg-keys | grep -E "fedora-45" | tee /evidence/key-inventory.txt
 key=/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary
+if [[ ! -f "$key" ]]; then key=/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-x86_64; fi
 test -f "$key"
 rpmkeys --import "$key"
-rpmkeys --checksig "$srpm" | tee /evidence/source-signature.txt
-grep -F 'signatures OK' /evidence/source-signature.txt
+rpmkeys --checksig --verbose "$srpm" 2>&1 | tee /evidence/source-signature.txt
+grep -Ei 'signature.*: OK' /evidence/source-signature.txt
 sha256sum "$srpm" | tee /evidence/original-source.sha256
 dnf -y builddep "$srpm" 2>&1 | tee /evidence/builddeps.log
 useradd -m -s /bin/bash builder

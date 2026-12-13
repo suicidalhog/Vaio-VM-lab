@@ -6,7 +6,7 @@ out=/evidence
 mkdir -p "$out"
 trap 'rc=$?; chmod -R a+rX "$out" || true; exit "$rc"' EXIT
 ulimit -c 0
-dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers xorg-x11-server-Xvfb xorg-x11-xauth xdotool xorg-x11-utils openbox dbus-daemon 2>&1 | tee "$out/deps.log"
+dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers xorg-x11-server-Xvfb xorg-x11-xauth xdotool /usr/bin/xwininfo openbox dbus-daemon 2>&1 | tee "$out/deps.log"
 (cd /pkg && sha256sum -c SHA256SUMS)
 echo '00f1297fbdf25a6570f321e6dee5ce67121a599a8cc056f172527dcf2527e5a6  /pkg/mangohud-0.8.3~rc1-4.vaio1.fc45.x86_64.rpm' | sha256sum -c -
 dnf -y install '/pkg/mangohud-0.8.3~rc1-4.vaio1.fc45.x86_64.rpm' 2>&1 | tee "$out/install.log"

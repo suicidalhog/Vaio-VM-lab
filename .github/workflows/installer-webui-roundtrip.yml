@@ -1,0 +1,64 @@
+name: VAIO RC4 WebUI isolated installation roundtrip
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/installer-webui-roundtrip.yml'
+      - 'ci/installer-webui-roundtrip.py'
+      - 'ci/installer-webui-drive.py'
+      - 'ci/installer-loopback-proxy.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vaio-rc4-webui-roundtrip
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC4-BOOT-CANDIDATE
+          path: candidate
+          run-id: 49133135897
+          github-token: ${{ github.token }}
+      - name: Prepare isolated QA harness and pinned browser
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence seed
+          echo 'e85de2c143c72718032b3ba7215cc77e8d9c5b59a6bafe0e0abc596beeb85829  candidate/VAIO-Fedora45-KDE-RC4.iso' | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools python3-venv
+          if [[ -c /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
+          python3 -m venv qa-venv
+          qa-venv/bin/pip install playwright==1.51.0
+          qa-venv/bin/python -m playwright install --with-deps chromium
+          qa-venv/bin/python -m py_compile ci/installer-webui-roundtrip.py ci/installer-webui-drive.py ci/installer-loopback-proxy.py
+          bash -n ci/installer-guest-probe.sh
+          cp ci/installer-guest-probe.sh seed/probe.sh
+          cp ci/installer-loopback-proxy.py seed/relay.py
+          cat > seed/relay.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec > >(sudo tee /dev/ttyS0) 2>&1
+          python3 -u /mnt/vaioqa/relay.py
+          SH
+          bash -n seed/relay.sh
+          xorriso -as mkisofs -V VAIOQA -o seed.iso seed
+      - name: Run real guided Anaconda installation on fresh empty QCOW2
+        run: |
+          set -euo pipefail
+          qa-venv/bin/python ci/installer-webui-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC4.iso --seed seed.iso --evidence evidence
+      - name: Preserve installer stages, installed image checks and disk-only boot evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-rc4-webui-roundtrip-evidence
+          path: evidence/
+          retention-days: 14

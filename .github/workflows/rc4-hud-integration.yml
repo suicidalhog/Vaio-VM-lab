@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@v5
         with:
           name: vaio-mangohud-x86_64-rpm-software-qualified

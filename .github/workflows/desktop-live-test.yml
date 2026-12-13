@@ -7,6 +7,7 @@ on:
       - 'ci/desktop-probe.py'
       - 'ci/theme-guest-probe.sh'
       - 'ci/installer-guest-probe.sh'
+      - 'ci/patch-theme-restore.py'
 permissions:
   contents: read
   actions: read
@@ -36,6 +37,8 @@ jobs:
           python3 -m py_compile ci/desktop-probe.py
           cp ci/installer-guest-probe.sh seed/probe.sh
           cp ci/theme-guest-probe.sh seed/theme.sh
+          cp ci/patch-theme-restore.py seed/
+          python3 -m py_compile ci/patch-theme-restore.py
           xorriso -as mkisofs -V VAIOQA -o seed.iso seed
       - name: Apply and restore appearance in real Plasma session
         run: |

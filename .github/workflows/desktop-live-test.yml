@@ -1,0 +1,48 @@
+name: VAIO desktop personalization - actual Plasma session
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/desktop-live-test.yml'
+      - 'ci/desktop-probe.py'
+      - 'ci/theme-guest-probe.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-OS-RC2-PHYSICAL-TEST-HANDOFF
+          path: candidate
+          run-id: 49108762071
+          github-token: ${{ github.token }}
+      - name: Prepare read-only media and empty disposable VM
+        run: |
+          set -euo pipefail
+          mkdir evidence seed
+          echo '72e3a5f54aee2b5c4b2be2c39b40d0a0a7ae47c7e44a7b04c0d96b9291f0c4b8  candidate/VAIO-Fedora45-KDE-RC2.iso' | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso
+          bash -n ci/installer-guest-probe.sh ci/theme-guest-probe.sh
+          bash -n ci/theme-guest-probe.sh
+          python3 -m py_compile ci/desktop-probe.py
+          cp ci/installer-guest-probe.sh seed/probe.sh
+          cp ci/theme-guest-probe.sh seed/theme.sh
+          xorriso -as mkisofs -V VAIOQA -o seed.iso seed
+      - name: Apply and restore appearance in real Plasma session
+        run: |
+          sudo python3 ci/desktop-probe.py --iso candidate/VAIO-Fedora45-KDE-RC2.iso --seed seed.iso --evidence evidence
+      - name: Preserve KDE screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-desktop-live-evidence
+          path: evidence/
+          retention-days: 14

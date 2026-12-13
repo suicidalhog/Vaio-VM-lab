@@ -80,6 +80,25 @@ def main():
                 time.sleep(15);screen("04-installer")
                 passed=wait_marker("VAIO_INSTALLER_DISCOVERY_PASS",160)
                 screen("05-installer-ready")
+                if passed:
+                    # First page was inspected in run 49131555021. Navigate only
+                    # to the next page; do not authorize any partition writes.
+                    ppm=(e/"05-installer-ready.ppm").read_bytes()
+                    header=ppm.split(b"\n",3)
+                    if len(header)>=4 and header[0]==b"P6":
+                        w,h=map(int,header[1].split())
+                        if (w,h)==(1280,800):
+                            x=int(407*32767/(w-1)); y=int(757*32767/(h-1))
+                            q("input-send-event",{"events":[{"type":"abs","data":{"axis":"x","value":x}},{"type":"abs","data":{"axis":"y","value":y}}]})
+                            time.sleep(.2)
+                            q("input-send-event",{"events":[{"type":"btn","data":{"down":True,"button":"left"}}]})
+                            time.sleep(.12)
+                            q("input-send-event",{"events":[{"type":"btn","data":{"down":False,"button":"left"}}]})
+                            time.sleep(6)
+                            screen("06-installation-method")
+                        else:
+                            print("Unexpected display size; not clicking:",w,h)
+
             finally:
                 if proc.poll() is None:
                     proc.terminate()

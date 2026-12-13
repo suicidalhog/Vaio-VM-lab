@@ -1,0 +1,59 @@
+name: VAIO RC3 isolated installation roundtrip
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/installer-roundtrip.yml'
+      - 'ci/installer-roundtrip.py'
+      - 'ci/installer-a11y.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vaio-rc3-installer-roundtrip
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC3-BOOT-CANDIDATE
+          path: candidate
+          run-id: 49111072498
+          github-token: ${{ github.token }}
+      - name: Verify ISO, prepare disposable guest and test scripts
+        run: |
+          set -euo pipefail
+          mkdir evidence seed
+          echo 'bea71496930b409d42189892ac61020b049c2eb109f4c7df8dcfd09491990489  candidate/VAIO-Fedora45-KDE-RC3.iso' | sha256sum -c -
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools
+          python3 -m py_compile ci/installer-roundtrip.py ci/installer-a11y.py
+          bash -n ci/installer-guest-probe.sh
+          cp ci/installer-guest-probe.sh seed/probe.sh
+          cp ci/installer-a11y.py seed/install.py
+          cat > seed/drive.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec > >(sudo tee /dev/ttyS0) 2>&1
+          echo VAIO_A11Y_DRIVER_STARTED
+          python3 -u /mnt/vaioqa/install.py --install-isolated-qcow2
+          SH
+          bash -n seed/drive.sh
+          xorriso -as mkisofs -V VAIOQA -o seed.iso seed
+      - name: Attempt full installation and disk-only reboot in isolated QEMU
+        run: |
+          sudo python3 ci/installer-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC3.iso --seed seed.iso --evidence evidence
+      - name: Preserve exact observed evidence regardless of outcome
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-rc3-installation-roundtrip-evidence
+          path: evidence/
+          retention-days: 14

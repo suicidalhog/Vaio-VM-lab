@@ -1,0 +1,49 @@
+name: VAIO verify archived Secure Boot evidence
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/secure-evidence-recheck.yml'
+      - 'ci/verify-secure-evidence.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-enrolled-key-uefi-evidence
+          path: archived
+          run-id: 49107303558
+          github-token: ${{ github.token }}
+      - name: Recheck exact candidate and genuine serial markers
+        run: |
+          set -euo pipefail
+          grep -Fx '72e3a5f54aee2b5c4b2be2c39b40d0a0a7ae47c7e44a7b04c0d96b9291f0c4b8  VAIO-Fedora45-KDE-RC2.iso' archived/verified-checksum.txt
+          jq -e '.head_sha=="fa7081cc9f3bbba314f575ea5a1fdc46f4e61703" and .conclusion=="success"' archived/source.json
+          python3 ci/verify-secure-evidence.py archived/secure
+          python3 - <<'PY'
+          import importlib.util,json,pathlib
+          spec=importlib.util.spec_from_file_location("qa","ci/verify-secure-evidence.py")
+          qa=importlib.util.module_from_spec(spec);spec.loader.exec_module(qa)
+          p=pathlib.Path("archived/secure")
+          r=json.loads((p/"result.json").read_text());s=(p/"serial.txt").read_text()
+          assert qa.verify(r,s)["passed"]
+          assert not qa.verify(dict(r,timed_out=True),s)["passed"]
+          assert not qa.verify(dict(r,mode="direct-kernel"),s)["passed"]
+          assert not qa.verify(r,s.replace("SecureBoot enabled","SecureBoot disabled"))["passed"]
+          assert not qa.verify(r,s.replace("\n1\n+ systemctl","\n0\n+ systemctl"))["passed"]
+          assert not qa.verify(r,s.replace("VAIO_LIVE_TESTS_PASSED","MISSING"))["passed"]
+          print("PASS: archived boot evidence + five negative cases")
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vaio-archived-secure-verdict
+          path: archived/secure/secure-verdict.json
+          retention-days: 30

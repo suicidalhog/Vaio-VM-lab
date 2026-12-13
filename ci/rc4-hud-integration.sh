@@ -6,7 +6,7 @@ out=/evidence
 mkdir -p "$out"
 trap 'rc=$?; chmod -R a+rX "$out" || true; exit "$rc"' EXIT
 ulimit -c 0
-dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon 2>&1 | tee "$out/deps.log"
+dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers xorg-x11-server-Xvfb xorg-x11-xauth xdotool xorg-x11-utils openbox dbus-daemon 2>&1 | tee "$out/deps.log"
 (cd /pkg && sha256sum -c SHA256SUMS)
 echo '00f1297fbdf25a6570f321e6dee5ce67121a599a8cc056f172527dcf2527e5a6  /pkg/mangohud-0.8.3~rc1-4.vaio1.fc45.x86_64.rpm' | sha256sum -c -
 dnf -y install '/pkg/mangohud-0.8.3~rc1-4.vaio1.fc45.x86_64.rpm' 2>&1 | tee "$out/install.log"
@@ -32,24 +32,35 @@ cat > /home/vaioqa/capture.sh <<'SH'
 set -euo pipefail
 cd "$HOME/kit"
 export VAIO_ENABLE_MANGOHUD=1 VAIO_SCENE=synthetic-vkcube
+openbox >/tmp/vaio-openbox.log 2>&1 &
+sleep 2
+xwininfo -root -tree
 bash launch.sh poe2 baseline vkcube &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 window=
 for i in $(seq 1 20); do
-  window=$(xdotool search --onlyvisible --name 'Vulkan|vkcube' 2>/dev/null | head -1 || true)
+  window=$(xdotool search --onlyvisible --name 'Cube|cube|Vulkan|vulkan' 2>/dev/null | head -1 || true)
   [[ -n "$window" ]] && break
   kill -0 "$pid"
   sleep 1
 done
-test -n "$window"
+xwininfo -root -tree
+if [[ -z "$window" ]]; then echo "Renderer window not found"; exit 1; fi
+xdotool getwindowname "$window"
+xdotool windowactivate --sync "$window"
 xdotool windowfocus --sync "$window"
-xdotool keydown Shift_L key F2 keyup Shift_L
+xdotool keydown Shift_L keydown F2
+sleep .3
+xdotool keyup F2 keyup Shift_L
 sleep 8
 kill -0 "$pid"
-xdotool keydown Shift_L key F2 keyup Shift_L
+xdotool keydown Shift_L keydown F2
+sleep .3
+xdotool keyup F2 keyup Shift_L
 sleep 4
 kill -0 "$pid"
+find "$HOME/kit/logs" -name "*.csv" -ls
 xdotool key Escape
 for i in $(seq 1 10); do
   kill -0 "$pid" 2>/dev/null || break

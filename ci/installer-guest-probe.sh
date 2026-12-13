@@ -22,6 +22,7 @@ rpm -q python3-pyatspi at-spi2-core python3-gobject || true
 echo VAIO_INSTALLER_DISK_PREFLIGHT_PASS
 # Observe Anaconda's documented backend-ready flag and process. Do not choose a disk or install.
 nohup bash -c '
+exec >/dev/ttyS0 2>&1
 for i in $(seq 1 180); do
   if [[ -f /run/anaconda/backend_ready ]]; then
     echo VAIO_ANACONDA_BACKEND_READY
@@ -32,5 +33,5 @@ for i in $(seq 1 180); do
   sleep 1
 done
 echo VAIO_INSTALLER_BACKEND_TIMEOUT
-' </dev/null >/dev/ttyS0 2>&1 &
+' </dev/null >/tmp/vaio-installer-watch.log 2>&1 &
 echo VAIO_INSTALLER_DISCOVERY_WATCHER_STARTED

@@ -1,0 +1,67 @@
+name: VAIO RC2 physical test handoff
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/physical-handoff.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49026049010" --jq '{conclusion,head_branch,head_sha,path}' > source.json
+          jq -e '.conclusion=="success" and .head_branch=="main" and .head_sha=="fa7081cc9f3bbba314f575ea5a1fdc46f4e61703" and .path==".github/workflows/vaio-iso.yml"' source.json
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC2-BOOT-CANDIDATE
+          path: entrega
+          run-id: 49026049010
+          github-token: ${{ github.token }}
+      - name: Verify exact boot-approved ISO and assemble companion toolkit
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd entrega && echo '72e3a5f54aee2b5c4b2be2c39b40d0a0a7ae47c7e44a7b04c0d96b9291f0c4b8  VAIO-Fedora45-KDE-RC2.iso' | sha256sum -c - && sha256sum -c SHA256SUMS)
+          mkdir -p entrega/toolkit entrega/reports
+          cp source.json entrega/reports/
+          cp docs/physical-test.md entrega/LEIA-ME-PRIMEIRO.md
+          cp docs/poe-cloud-lab.md entrega/toolkit/
+          cp ci/{physical-qa.py,launch-safe.sh,verify-installed.sh,install-lab.sh,cloud-benchmark.py} entrega/toolkit/
+          cp reports/2026-12-13-native-uefi.md reports/2026-12-12-mangohud.md entrega/reports/
+          cp VAIO_VM_Lab_RC2.zip entrega/toolkit/
+          python3 -m py_compile ci/physical-qa.py ci/cloud-benchmark.py
+          python3 ci/test-cloud-benchmark.py
+          for f in ci/launch-safe.sh ci/verify-installed.sh ci/install-lab.sh; do bash -n "$f"; done
+          python3 ci/physical-qa.py --phase existing-linux --output test-evidence
+          python3 -c 'import json; d=json.load(open("test-evidence/diagnostic.json")); assert d["not_a_benchmark"] and d["declared_phase"]=="existing-linux"'
+          test "$(wc -l < test-evidence/checklist.csv)" -gt 10
+          bash ci/launch-safe.sh poe2 baseline -- bash -c 'test "$DISABLE_LSFGVK" = 1 && test "$DISABLE_MANGOHUD" = 1'
+          if bash ci/launch-safe.sh invalid baseline -- true; then exit 1; fi
+          python3 ci/cloud-benchmark.py --template entrega/toolkit/cloud-observations.csv
+          (cd entrega/toolkit && sha256sum * > TOOLKIT.sha256)
+          printf '%s\n' 'RC2 physical-test candidate. Native UEFI Live passed in VM. Not an installation-certified production release. Read LEIA-ME-PRIMEIRO.md before use. No MangoHud logging with affected RPM.' > entrega/STATUS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: VAIO-OS-RC2-PHYSICAL-TEST-HANDOFF
+          path: entrega/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-handoff-toolkit-test
+          path: test-evidence/
+          retention-days: 7
+          if-no-files-found: warn

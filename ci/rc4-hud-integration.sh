@@ -54,12 +54,9 @@ xdotool windowfocus --sync "$window"
 xdotool keydown Shift_L keydown F2
 sleep 1.2
 xdotool keyup F2 keyup Shift_L
-sleep 8
-kill -0 "$pid"
-xdotool keydown Shift_L keydown F2
-sleep 1.2
-xdotool keyup F2 keyup Shift_L
-sleep 4
+# Leave the configured 120-second recording to stop automatically.
+# Do not toggle a second time: key repeat could start a new capture.
+sleep 126
 kill -0 "$pid"
 find "$HOME/kit/logs" -name "*.csv" -ls
 xdotool key Escape
@@ -76,7 +73,7 @@ trap - EXIT
 SH
 chown vaioqa:vaioqa /home/vaioqa/capture.sh
 rc=0
-runuser -u vaioqa -- env XDG_RUNTIME_DIR=/home/vaioqa/runtime VK_DRIVER_FILES="$icd" xvfb-run -a -s '-screen 0 1280x720x24' timeout -k 5s 60s bash /home/vaioqa/capture.sh > "$out/capture.log" 2>&1 || rc=$?
+runuser -u vaioqa -- env XDG_RUNTIME_DIR=/home/vaioqa/runtime VK_DRIVER_FILES="$icd" xvfb-run -a -s '-screen 0 1280x720x24' timeout -k 5s 185s bash /home/vaioqa/capture.sh > "$out/capture.log" 2>&1 || rc=$?
 cp -a /home/vaioqa/kit/logs "$out/logs"
 python3 "$kit/analyze.py" "$out/logs" | tee "$out/analysis.txt"
 python3 - "$out" "$rc" <<'PY'
@@ -91,8 +88,9 @@ def clean(d):
 summaries=[p for d in hud for p in d.glob("*_summary.csv")]
 rows=list(csv.DictReader((root/"logs/comparison.csv").open()))
 valid=[r for r in rows if int(r["samples"])>=10 and float(r["mean_reported_fps"])>0]
-result={"environment":"llvmpipe / Xvfb","physical_benchmark":False,"short_capture_only":True,"capture_exit":rc,"baseline_ok":any(map(clean,nohud)),"hud_normal_exit":any(map(clean,hud)),"summary_count":len(summaries),"parsed_logs":len(valid)}
-result["passed"]=rc==0 and result["baseline_ok"] and result["hud_normal_exit"] and bool(summaries) and bool(valid)
+full=[r for r in valid if 115<=float(r["duration_s_from_elapsed_ns"])<=125 and pathlib.Path(root/"logs"/r["file"]).with_name(pathlib.Path(r["file"]).stem+"_summary.csv").is_file()]
+result={"environment":"llvmpipe / Xvfb","physical_benchmark":False,"target_duration_s":120,"full_duration_logs":len(full),"durations_s":[float(r["duration_s_from_elapsed_ns"]) for r in valid],"capture_exit":rc,"baseline_ok":any(map(clean,nohud)),"hud_normal_exit":any(map(clean,hud)),"summary_count":len(summaries),"parsed_logs":len(valid)}
+result["passed"]=rc==0 and result["baseline_ok"] and result["hud_normal_exit"] and bool(summaries) and bool(full)
 (root/"result.json").write_text(json.dumps(result,indent=2)+"\n")
 print(json.dumps(result,indent=2))
 sys.exit(0 if result["passed"] else 1)

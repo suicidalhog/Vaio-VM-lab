@@ -72,3 +72,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC3: boot aprovado; entrega física ainda bloqueada
 
 [Relatório RC3 e critérios restantes](reports/2026-12-13-rc3-boot.md). A imagem exata passou por UEFI e Secure Boot em VM. A instalação Anaconda ainda não ocorreu; o primeiro bloqueio foi ZRAM classificada como disco. Os novos testes usam RC3 e o filtro corrigido. Não distribuir como versão final.
+
+## RC4 — integração aprovada em preflight
+
+[Resultados e limites](reports/2026-12-13-rc4-integration.md). Restauração KDE real em VM e backport MangoHud x86_64 (Vulkan por software) aprovados. O novo launcher mantém proteção contra versão afetada e multilib misturado; pacote local não é instalado automaticamente. [Composição RC4](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49133135897) e [instalação completa isolada RC3](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49132790308) iniciadas. Entrega física ainda bloqueada.

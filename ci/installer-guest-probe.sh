@@ -10,7 +10,8 @@ lsblk -d -o NAME,TYPE,SIZE,RO,MODEL
 python3 - <<'PY'
 import json,subprocess
 d=json.loads(subprocess.check_output(["lsblk","-d","-b","-J","-o","NAME,TYPE,SIZE,RO"],text=True))
-disks=[x for x in d["blockdevices"] if x["type"]=="disk"]
+from pathlib import Path
+disks=[x for x in d["blockdevices"] if x["type"]=="disk" and not (x["name"].startswith("zram") and Path("/sys/class/block",x["name"],"comp_algorithm").is_file())]
 assert len(disks)==1 and disks[0]["name"]=="vda" and int(disks[0]["size"])==64*1024**3,disks
 assert not disks[0]["ro"]
 PY

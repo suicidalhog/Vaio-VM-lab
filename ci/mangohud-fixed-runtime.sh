@@ -10,7 +10,7 @@ dnf -y install util-linux python3 unzip vulkan-tools mesa-vulkan-drivers mangohu
 dnf repoquery --available mangohud 2>&1 | tee "$out/mangohud-available.txt" || echo "Optional package inventory unavailable"
 rpm -q mangohud | tee "$out/mangohud-distro-version.txt"
 # Source test only in an isolated disposable container, not the user's OS.
-dnf -y install git gcc gcc-c++ libstdc++-devel meson ninja-build pkgconf-pkg-config gperf glslang vulkan-loader-devel vulkan-headers libglvnd-devel mesa-libgbm-devel libdrm-devel libcap-devel systemd-devel yaml-cpp-devel libX11-devel libXrandr-devel libXext-devel dbus-devel wayland-devel libxkbcommon-devel python3-mako libxkbcommon-x11-devel 2>&1 | tee "$out/build-deps.log"
+dnf -y install git gcc gcc-c++ libstdc++-devel libstdc++-static meson ninja-build pkgconf-pkg-config gperf glslang vulkan-loader-devel vulkan-headers libglvnd-devel mesa-libgbm-devel libdrm-devel libcap-devel systemd-devel yaml-cpp-devel libX11-devel libXrandr-devel libXext-devel dbus-devel wayland-devel libxkbcommon-devel python3-mako libxkbcommon-x11-devel 2>&1 | tee "$out/build-deps.log"
 revision=9400280e0daa000def18931c3fce80511d53b1c0
 git clone --no-checkout https://github.com/flightlessmango/MangoHud.git /tmp/mangohud-source
 git -C /tmp/mangohud-source checkout --detach "$revision"
@@ -24,6 +24,8 @@ test "$(wc -l < "$out/fix-evidence.txt")" -ge 2
 meson setup /tmp/mangohud-source/build /tmp/mangohud-source --prefix=/usr/local -Dwith_xnvctrl=disabled -Dwith_nvml=disabled -Dmangoplot=disabled -Db_ndebug=false 2>&1 | tee "$out/meson.log"
 g++ -print-file-name=libstdc++.so | tee "$out/cxx-library.txt"
 test -f "$(g++ -print-file-name=libstdc++.so)"
+g++ -print-file-name=libstdc++.a | tee "$out/cxx-static-library.txt"
+test -f "$(g++ -print-file-name=libstdc++.a)"
 ninja -C /tmp/mangohud-source/build -j 4 2>&1 | tee "$out/build.log"
 # Remove the distribution RPM only in this disposable container to avoid duplicate Vulkan layers.
 rpm -e mangohud

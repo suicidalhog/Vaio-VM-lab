@@ -19,15 +19,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v5
         with:
-          name: VAIO-OS-RC2-PHYSICAL-TEST-HANDOFF
+          name: VAIO-Fedora45-KDE-RC3-BOOT-CANDIDATE
           path: candidate
-          run-id: 49108762071
+          run-id: 49111072498
           github-token: ${{ github.token }}
       - name: Prepare read-only media and empty disposable VM
         run: |
           set -euo pipefail
           mkdir evidence seed
-          echo '72e3a5f54aee2b5c4b2be2c39b40d0a0a7ae47c7e44a7b04c0d96b9291f0c4b8  candidate/VAIO-Fedora45-KDE-RC2.iso' | sha256sum -c -
+          echo 'bea71496930b409d42189892ac61020b049c2eb109f4c7df8dcfd09491990489  candidate/VAIO-Fedora45-KDE-RC3.iso' | sha256sum -c -
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso
           bash -n ci/installer-guest-probe.sh
@@ -36,7 +36,7 @@ jobs:
           xorriso -as mkisofs -V VAIOQA -o seed.iso seed
       - name: Open Anaconda in live session with only a fresh 64 GiB QCOW2
         run: |
-          sudo python3 ci/installer-probe.py --iso candidate/VAIO-Fedora45-KDE-RC2.iso --seed seed.iso --evidence evidence
+          sudo python3 ci/installer-probe.py --iso candidate/VAIO-Fedora45-KDE-RC3.iso --seed seed.iso --evidence evidence
       - name: Preserve installer screenshots and logs
         if: always()
         uses: actions/upload-artifact@v6

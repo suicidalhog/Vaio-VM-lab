@@ -14,9 +14,9 @@ srpm=${sources[0]}
 rpm -qp --qf '%{NAME} %{VERSION} %{RELEASE}\n' "$srpm" | tee /evidence/source-nevra.txt
 [[ $(cat /evidence/source-nevra.txt) == 'mangohud 0.8.3~rc1 4.fc45' ]]
 rpm -ql fedora-gpg-keys | grep -E "fedora-45" | tee /evidence/key-inventory.txt
-key=/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary
-if [[ ! -f "$key" ]]; then key=/etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-x86_64; fi
+key=/usr/share/pki/rpm-gpg/RPM-GPG-KEY-fedora-45-primary
 test -f "$key"
+rpm -V fedora-gpg-keys | tee /evidence/key-integrity.txt
 rpmkeys --import "$key"
 rpmkeys --checksig --verbose "$srpm" 2>&1 | tee /evidence/source-signature.txt
 grep -Ei 'signature.*: OK' /evidence/source-signature.txt

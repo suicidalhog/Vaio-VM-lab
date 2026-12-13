@@ -1,6 +1,10 @@
 name: VAIO RC3 - integrated ISO build and native boot
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vaio-rc3-iso.yml'
   workflow_run:
     workflows: [VAIO RC3 integration preflight]
     types: [completed]
@@ -9,10 +13,10 @@ permissions:
   contents: read
 concurrency:
   group: vaio-rc3-composition
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   compose:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -41,38 +45,7 @@ jobs:
       - name: Compose custom Fedora 45 KDE Live in disposable build container
         run: |
           set -euo pipefail
-          docker run --rm --privileged -v "$PWD/iso-work:/work" registry.fedoraproject.org/fedora:45 bash -c '
-            set -euo pipefail
-            cd /work
-            dnf -y install kiwi kiwi-systemdeps-iso-media python3-lxml git unzip xorriso isomd5sum 2>&1 | tee evidence/build-deps.log
-            cat /etc/os-release > evidence/build-os.txt
-            kiwi-ng --version > evidence/kiwi-version.txt
-            git clone --depth 1 --branch f45 https://forge.fedoraproject.org/releng/kiwi-descriptions.git upstream 2>&1 | tee evidence/upstream-fetch.log
-            git -C upstream fetch --depth 1 origin daf359394913068f4fc18a8b7aafc404caeb8257
-            git -C upstream checkout --detach daf359394913068f4fc18a8b7aafc404caeb8257
-            git -C upstream rev-parse HEAD > evidence/upstream-commit.txt
-            unzip -q VAIO_VM_Lab_RC2.zip
-            kit=/work/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2
-            (cd "$kit" && sha256sum -c SHA256SUMS && bash self-test.sh) 2>&1 | tee evidence/kit-tests.log
-            python3 ci/prepare-rc3.py "$kit" ci docs 2>&1 | tee evidence/rc3-patch.log
-            (cd "$kit" && bash self-test.sh) 2>&1 | tee evidence/rc3-tests.log
-            python3 prepare-kiwi.py upstream "$kit" 2>&1 | tee evidence/overlay.log
-            # Suppress xtrace just for the measured secure EFI value.
-            sed -i '/printf .VAIO_SECUREBOOT_VALUE=/i\            set +x' upstream/root/usr/local/libexec/vaio-live-qa
-            sed -i '/od -An -tu1 -j4 -N1/a\            set -x' upstream/root/usr/local/libexec/vaio-live-qa
-            bash -n upstream/root/usr/local/libexec/vaio-live-qa
-            cp upstream/Fedora.kiwi evidence/custom.kiwi
-            kiwi-ng --profile KDE-Desktop-Live --kiwi-file Fedora.kiwi --type iso --debug --logfile /work/evidence/kiwi.log system build --description /work/upstream --target-dir /work/result 2>&1 | tee evidence/compose.log
-            mapfile -d "" images < <(find /work/result -maxdepth 2 -type f -name "*.iso" -print0)
-            test "${#images[@]}" = 1
-            iso="${images[0]}"
-            xorriso -indev "$iso" -report_el_torito plain 2>&1 | tee evidence/el-torito.txt
-            grep -Eiq "UEFI|EFI" evidence/el-torito.txt
-            checkisomd5 --verbose "$iso" > evidence/embedded-checksum.txt 2>&1 || echo "Internal checksum not verified; inspect report" >> evidence/embedded-checksum.txt
-            mv "$iso" /work/VAIO-Fedora45-KDE-RC3.iso
-            cd /work
-            sha256sum VAIO-Fedora45-KDE-RC3.iso > evidence/ISO.sha256
-          '
+          docker run --rm --privileged -v "$PWD/iso-work:/work" registry.fedoraproject.org/fedora:45 bash /work/ci/compose-rc3.sh
       - name: Stage image and install QEMU
         run: |
           set -euo pipefail
@@ -118,7 +91,14 @@ jobs:
           fi
           grep -Fx 'failed=0' iso-work/evidence/grub/result.txt
           grep -Eq '^found=[1-9][0-9]*$' iso-work/evidence/grub/result.txt
-          printf 'UEFI live smoke passed; installation and Secure Boot NOT tested\n' > iso-out/STATUS.txt
+          printf 'UEFI live smoke passed; secure boot gate follows\n' > iso-out/STATUS.txt
+      - name: Verify native Secure Boot of exact RC3 ISO
+        run: |
+          set -euo pipefail
+          sudo python3 ci/qemu-probe.py --iso iso-out/VAIO-Fedora45-KDE-RC3.iso --evidence iso-work/evidence/secure --timeout 600 --firmware /usr/share/OVMF/OVMF_CODE_4M.ms.fd --vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd --secure
+          sudo chown -R "$(id -u):$(id -g)" iso-work/evidence/secure
+          python3 ci/verify-secure-evidence.py iso-work/evidence/secure
+          printf 'Native UEFI Live and Secure Boot approved in QEMU. Installed disk and physical hardware NOT certified.\n' > iso-out/STATUS.txt
       - name: Preserve composed ISO on test failure (NOT approved)
         if: failure()
         run: |

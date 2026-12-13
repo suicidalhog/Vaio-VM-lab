@@ -1,0 +1,38 @@
+import hashlib,importlib.util,tempfile,unittest
+from pathlib import Path
+spec=importlib.util.spec_from_file_location("audit",Path(__file__).with_name("installed-image-audit.py"))
+audit=importlib.util.module_from_spec(spec);spec.loader.exec_module(audit)
+
+class PayloadTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        self.names=sorted(audit.EXPECTED|{f"fixture-{i}.txt" for i in range(35-len(audit.EXPECTED))})
+        for n in self.names:(self.root/n).write_text(n)
+        self.manifest=self.root/"PAYLOAD.sha256"
+        self.manifest.write_text("".join(hashlib.sha256((self.root/n).read_bytes()).hexdigest()+"  "+n+"\n" for n in self.names))
+    def test_valid(self):
+        self.assertEqual(audit.verify_payload(self.root)["checked_files"],35)
+    def test_modified(self):
+        (self.root/"dashboard.py").write_text("modified")
+        with self.assertRaisesRegex(ValueError,"Hash mismatch"):audit.verify_payload(self.root)
+    def test_extra(self):
+        (self.root/"untracked.sh").write_text("extra")
+        with self.assertRaisesRegex(ValueError,"Untracked"):audit.verify_payload(self.root)
+    def test_missing(self):
+        (self.root/"dashboard.py").unlink()
+        with self.assertRaisesRegex(ValueError,"Missing"):audit.verify_payload(self.root)
+    def test_symlink(self):
+        p=self.root/"dashboard.py";p.unlink();p.symlink_to(self.root/"setup.sh")
+        with self.assertRaisesRegex(ValueError,"unsafe"):audit.verify_payload(self.root)
+    def test_traversal(self):
+        self.manifest.write_text("0"*64+"  ../outside\n")
+        with self.assertRaisesRegex(ValueError,"Invalid manifest"):audit.verify_payload(self.root)
+    def test_duplicate(self):
+        s=self.manifest.read_text();self.manifest.write_text(s+s.splitlines()[0]+"\n")
+        with self.assertRaisesRegex(ValueError,"Duplicate"):audit.verify_payload(self.root)
+    def test_incomplete(self):
+        lines=self.manifest.read_text().splitlines()
+        self.manifest.write_text("\n".join(x for x in lines if not x.endswith("  system.sh"))+"\n")
+        with self.assertRaisesRegex(ValueError,"Incomplete"):audit.verify_payload(self.root)
+if __name__=="__main__":unittest.main(verbosity=2)

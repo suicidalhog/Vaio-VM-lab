@@ -1,0 +1,64 @@
+name: VAIO physical test companion toolkit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/physical-toolkit.yml'
+      - 'ci/physical-qa.py'
+      - 'ci/launch-safe.sh'
+      - 'docs/physical-test.md'
+permissions:
+  contents: read
+jobs:
+  toolkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test and package standalone companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p toolkit
+          python3 -m py_compile ci/physical-qa.py ci/cloud-benchmark.py ci/verify-secure-evidence.py
+          python3 ci/test-cloud-benchmark.py
+          for f in ci/launch-safe.sh ci/verify-installed.sh ci/install-lab.sh; do bash -n "$f"; done
+          python3 ci/physical-qa.py --phase existing-linux --output test-evidence
+          python3 -c 'import json; d=json.load(open("test-evidence/diagnostic.json")); assert d["not_a_benchmark"] and d["declared_phase"]=="existing-linux"'
+          test "$(wc -l < test-evidence/checklist.csv)" -gt 10
+          bash ci/launch-safe.sh poe2 baseline -- bash -c 'test "$DISABLE_LSFGVK" = 1 && test "$DISABLE_MANGOHUD" = 1'
+          if bash ci/launch-safe.sh invalid baseline -- true; then exit 1; fi
+          # Stub Gamescope/GameMode to inspect arguments without requiring a graphics server.
+          mkdir stubs
+          cat > stubs/gamescope <<'SH'
+          #!/bin/bash
+          [[ "$*" == "-w 1280 -h 720 -W 1920 -H 1080 -F fsr -f -- true" ]]
+          SH
+          cat > stubs/gamemoderun <<'SH'
+          #!/bin/bash
+          exec "$@"
+          SH
+          chmod +x stubs/*
+          PATH="$PWD/stubs:$PATH" bash ci/launch-safe.sh poe2 fsr -- true
+          PATH="$PWD/stubs:$PATH" bash ci/launch-safe.sh poe1 game-mode -- true
+          cp ci/{physical-qa.py,launch-safe.sh,verify-installed.sh,install-lab.sh,cloud-benchmark.py} toolkit/
+          cp docs/physical-test.md toolkit/LEIA-ME-PRIMEIRO.md
+          cp docs/poe-cloud-lab.md toolkit/
+          cp reports/2026-12-13-native-uefi.md reports/2026-12-12-mangohud.md toolkit/
+          cp VAIO_VM_Lab_RC2.zip toolkit/
+          python3 ci/cloud-benchmark.py --template toolkit/cloud-observations.csv
+          printf '%s\n' 'ISO (separate download): https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49026049010/artifacts/16640360825' 'ISO SHA256: 72e3a5f54aee2b5c4b2be2c39b40d0a0a7ae47c7e44a7b04c0d96b9291f0c4b8' > toolkit/ISO-LINK.txt
+          (cd toolkit && sha256sum * > TOOLKIT.sha256)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: VAIO-RC2-TESTER-TOOLKIT
+          path: toolkit/
+          retention-days: 30
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-toolkit-test-evidence
+          path: test-evidence/
+          retention-days: 7

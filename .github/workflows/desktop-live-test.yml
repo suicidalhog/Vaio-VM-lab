@@ -21,15 +21,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v5
         with:
-          name: VAIO-Fedora45-KDE-RC3-BOOT-CANDIDATE
+          name: VAIO-Fedora45-KDE-RC4-BOOT-CANDIDATE
           path: candidate
-          run-id: 49111072498
+          run-id: 49133135897
           github-token: ${{ github.token }}
       - name: Prepare read-only media and empty disposable VM
         run: |
           set -euo pipefail
           mkdir evidence seed
-          echo 'bea71496930b409d42189892ac61020b049c2eb109f4c7df8dcfd09491990489  candidate/VAIO-Fedora45-KDE-RC3.iso' | sha256sum -c -
+          echo 'e85de2c143c72718032b3ba7215cc77e8d9c5b59a6bafe0e0abc596beeb85829  candidate/VAIO-Fedora45-KDE-RC4.iso' | sha256sum -c -
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso
           bash -n ci/installer-guest-probe.sh ci/theme-guest-probe.sh
@@ -42,7 +42,7 @@ jobs:
           xorriso -as mkisofs -V VAIOQA -o seed.iso seed
       - name: Apply and restore appearance in real Plasma session
         run: |
-          sudo python3 ci/desktop-probe.py --iso candidate/VAIO-Fedora45-KDE-RC3.iso --seed seed.iso --evidence evidence
+          sudo python3 ci/desktop-probe.py --iso candidate/VAIO-Fedora45-KDE-RC4.iso --seed seed.iso --evidence evidence
       - name: Preserve KDE screenshots and logs
         if: always()
         uses: actions/upload-artifact@v6

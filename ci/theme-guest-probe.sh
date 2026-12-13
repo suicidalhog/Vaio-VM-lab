@@ -10,6 +10,8 @@ bash /opt/vaio-gaming-kit/setup.sh --profiles-only
 root="$HOME/.local/share/vaio-gaming"
 conf="$HOME/.config"
 state="$HOME/.local/state/vaio-gaming"
+python3 /mnt/vaioqa/patch-theme-restore.py "$root"
+bash -n "$root/system.sh"
 qdb(){
   for q in qdbus6 qdbus-qt6 /usr/lib64/qt6/bin/qdbus qdbus; do
     if command -v "$q" >/dev/null; then "$q" "$@"; return; fi
@@ -21,7 +23,10 @@ panels(){
 }
 systemctl --user is-active --quiet plasma-plasmashell.service
 echo BEFORE_PANEL_QUERY
-panels
+before=$(panels)
+printf "original_panels=%s\n" "$before"
+original=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
+printf "original_scheme=%s\n" "$original"
 printf 's\n' | bash "$root/system.sh" appearance
 sleep 4
 test -d "$state/plasma-original"
@@ -38,13 +43,13 @@ printf 's\n' | bash "$root/system.sh" restore-appearance
 sleep 6
 systemctl --user is-active --quiet plasma-plasmashell.service
 echo RESTORED_PANEL_QUERY
-panels
+restored=$(panels)
+printf "restored_panels=%s\n" "$restored"
+[[ "$before" == "$restored" ]]
 # Verify restored color setting if original was present, plus the pre-restore backup.
 test -d "$state/plasma-original"
 find "$state" -maxdepth 1 -name 'plasma-pre-restore.*' | grep .
-if [[ -f "$state/plasma-original/kdeglobals" ]]; then
-  original=$(kreadconfig6 --file "$state/plasma-original/kdeglobals" --group General --key ColorScheme)
-  current=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
-  [[ $original == "$current" ]]
-fi
+current=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme)
+printf "expected_scheme=%s actual_scheme=%s\n" "$original" "$current"
+[[ "$original" == "$current" ]]
 echo VAIO_THEME_APPLY_RESTORE_PASS

@@ -1,0 +1,51 @@
+name: VAIO RC3 integration preflight
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rc3-preflight.yml'
+      - 'ci/prepare-rc3.py'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify RC2, patch RC3 and test in Fedora
+        run: |
+          mkdir evidence
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 bash -c '
+            set -euo pipefail
+            dnf -y install python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth unzip sudo util-linux 2>&1 | tee /evidence/deps.log
+            echo "ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  /src/VAIO_VM_Lab_RC2.zip" | sha256sum -c -
+            unzip -q /src/VAIO_VM_Lab_RC2.zip -d /tmp/kit
+            kit=/tmp/kit/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2
+            (cd "$kit" && sha256sum -c SHA256SUMS)
+            python3 /src/ci/prepare-rc3.py "$kit" /src/ci /src/docs
+            cd "$kit"
+            bash self-test.sh 2>&1 | tee /evidence/tests.log
+            python3 /src/ci/test-cloud-benchmark.py 2>&1 | tee /evidence/cloud-tests.log
+            useradd -m -s /bin/bash vaioqa
+            cp -a "$kit" /home/vaioqa/kit
+            chown -R vaioqa:vaioqa /home/vaioqa/kit
+            runuser -u vaioqa -- bash -c '"'"'cd "$HOME/kit"; bash setup.sh --profiles-only; xvfb-run -a -s "-screen 0 2560x1440x24" "$HOME/.local/bin/vaio-control-center" --smoke-test; VAIO_SCENE=smoke bash launch.sh poe2 baseline bash -c "test \"\$DISABLE_MANGOHUD\" = 1"; python3 physical-qa.py --phase existing-linux --output "$HOME/physical-evidence"'"'"' 2>&1 | tee /evidence/gui.log
+            grep -F "GUI smoke OK: 9 abas" /evidence/gui.log
+            grep -rFx hud_enabled=0 /home/vaioqa/kit/logs
+            mkdir -p /tmp/stub
+            printf "#!/bin/bash\nexit 99\n" > /tmp/stub/mangohud
+            printf "#!/bin/bash\necho 0.8.3~rc1\n" > /tmp/stub/rpm
+            chmod +x /tmp/stub/*
+            if runuser -u vaioqa -- env PATH=/tmp/stub:/usr/bin:/bin VAIO_ENABLE_MANGOHUD=1 bash /home/vaioqa/kit/launch.sh poe2 baseline true; then echo "Unsafe RPM accepted"; exit 1; fi
+            cp /home/vaioqa/physical-evidence/diagnostic.json /evidence/
+            printf "%s\n" "RC3 preflight passed: no-HUD default, blocked affected RPM, nine GUI tabs, cloud tests." > /evidence/STATUS.txt
+          '
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-rc3-preflight-evidence
+          path: evidence/
+          retention-days: 14

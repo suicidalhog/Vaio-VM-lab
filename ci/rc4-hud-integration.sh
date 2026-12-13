@@ -40,23 +40,24 @@ pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 window=
 for i in $(seq 1 20); do
-  window=$(xdotool search --onlyvisible --name 'Cube|cube|Vulkan|vulkan' 2>/dev/null | head -1 || true)
+  window=$(xwininfo -root -tree | awk '/"Vkcube X11"/ {print $1; exit}')
   [[ -n "$window" ]] && break
   kill -0 "$pid"
   sleep 1
 done
 xwininfo -root -tree
 if [[ -z "$window" ]]; then echo "Renderer window not found"; exit 1; fi
+xwininfo -id "$window"
 xdotool getwindowname "$window"
 xdotool windowactivate --sync "$window"
 xdotool windowfocus --sync "$window"
 xdotool keydown Shift_L keydown F2
-sleep .3
+sleep 1.2
 xdotool keyup F2 keyup Shift_L
 sleep 8
 kill -0 "$pid"
 xdotool keydown Shift_L keydown F2
-sleep .3
+sleep 1.2
 xdotool keyup F2 keyup Shift_L
 sleep 4
 kill -0 "$pid"

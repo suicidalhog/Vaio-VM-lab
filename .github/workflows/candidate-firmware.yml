@@ -1,5 +1,9 @@
 name: VAIO candidate - independent UEFI Secure Boot configuration
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/candidate-firmware.yml'
   workflow_run:
     workflows:
       - VAIO KDE 45 - KIWI ISO build and boot QA
@@ -16,7 +20,7 @@ permissions:
   actions: read
 jobs:
   firmware-check:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -25,7 +29,7 @@ jobs:
           persist-credentials: false
       - name: Validate originating run
         env:
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.compose_run_id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.compose_run_id || '49026049010' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -38,7 +42,7 @@ jobs:
         with:
           name: VAIO-Fedora45-KDE-RC2-BOOT-CANDIDATE
           path: candidate
-          run-id: ${{ github.event.workflow_run.id || inputs.compose_run_id }}
+          run-id: ${{ github.event.workflow_run.id || inputs.compose_run_id || '49026049010' }}
           github-token: ${{ github.token }}
       - name: Verify candidate and prepare enrolled-key UEFI
         run: |

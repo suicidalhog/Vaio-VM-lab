@@ -22,7 +22,7 @@ def main():
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd",vars)
         accel="kvm" if os.access("/dev/kvm",os.R_OK|os.W_OK) else "tcg"
         cmd=["qemu-system-x86_64","-machine","q35,accel="+accel,"-cpu","host" if accel=="kvm" else "max",
-             "-smp","4","-m","6144","-display","none","-vga","virtio","-serial","file:"+str(e/"serial.txt"),
+             "-smp","4","-m","6144","-display","none","-vga","virtio","-device","qemu-xhci","-device","usb-tablet","-serial","file:"+str(e/"serial.txt"),
              "-monitor","none","-qmp","unix:"+str(sock)+",server=on,wait=off","-no-reboot",
              "-smbios","type=1,manufacturer=VAIO-CI,product=VAIO-INSTALL-CI",
              "-drive","if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -90,12 +90,18 @@ def main():
                         if (w,h)==(1280,800):
                             x=int(407*32767/(w-1)); y=int(757*32767/(h-1))
                             q("input-send-event",{"events":[{"type":"abs","data":{"axis":"x","value":x}},{"type":"abs","data":{"axis":"y","value":y}}]})
-                            time.sleep(.2)
+                            time.sleep(.5)
+                            screen("05-pointer-position")
                             q("input-send-event",{"events":[{"type":"btn","data":{"down":True,"button":"left"}}]})
                             time.sleep(.12)
                             q("input-send-event",{"events":[{"type":"btn","data":{"down":False,"button":"left"}}]})
                             time.sleep(6)
-                            screen("06-installation-method")
+                            screen("06-after-next")
+                            changed=(e/"06-after-next.ppm").read_bytes()!=ppm
+                            print("Welcome screenshot changed after click:",changed)
+                            launch("konsole -e bash /mnt/vaioqa/a11y-diagnostic.sh")
+                            wait_marker("VAIO_A11Y_DIAGNOSTIC_DONE",60)
+                            screen("07-a11y-diagnostic")
                         else:
                             print("Unexpected display size; not clicking:",w,h)
 

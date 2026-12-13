@@ -68,3 +68,7 @@ O pacote unificado RC2 foi publicado e permanece como referência até a aprova�
 - [Backport RPM MangoHud](.github/workflows/mangohud-rpm.yml): tenta reconstruir a SRPM Fedora assinada com o patch upstream 9400280 e release local 4.vaio1, testa em novo contêiner. Qualificação apenas x86_64, software Vulkan; não integrado à RC3 até aprovação. O launcher RC3 bloqueia a versão 0.8.3~rc1; não liberar o backport sem qualificação adicional e atualização do gate. Não instalar RPM local não assinado automaticamente.
 
 Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; instalação pelo Anaconda e reboot sem ISO em disco descartável; personalização KDE/restauração; mecanismo de benchmark estável; pacote de entrega com evidências. Steam/Lossless Scaling dependem das contas licenciadas; GeForce NOW depende de login no próprio dispositivo. Benchmark de PoE na Vega 8 só após acesso físico; cloud não o substitui.
+
+## RC3: boot aprovado; entrega física ainda bloqueada
+
+[Relatório RC3 e critérios restantes](reports/2026-12-13-rc3-boot.md). A imagem exata passou por UEFI e Secure Boot em VM. A instalação Anaconda ainda não ocorreu; o primeiro bloqueio foi ZRAM classificada como disco. Os novos testes usam RC3 e o filtro corrigido. Não distribuir como versão final.

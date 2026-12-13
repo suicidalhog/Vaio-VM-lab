@@ -66,6 +66,7 @@ jobs:
           sudo python3 ci/qemu-probe.py --iso candidate/VAIO-Fedora45-KDE-RC2.iso --evidence evidence/secure --timeout 600 --firmware /usr/share/OVMF/OVMF_CODE_4M.ms.fd --vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd --secure || rc=$?
           printf 'raw_probe_exit=%s\n' "$rc" > evidence/raw-probe-status.txt
           [[ "$rc" == 0 || "$rc" == 1 ]]
+          sudo chown -R "$(id -u):$(id -g)" evidence/secure
           python3 ci/verify-secure-evidence.py evidence/secure
           printf '%s\n' 'Enrolled-key OVMF boot and guest SecureBoot=1 passed. Physical VAIO firmware and disk installation still unverified.' > evidence/STATUS.txt
       - name: Upload independent evidence

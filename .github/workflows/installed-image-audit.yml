@@ -1,0 +1,21 @@
+name: VAIO installed image audit unit tests
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/installed-image-audit.yml'
+      - 'ci/installed-image-audit.py'
+      - 'ci/test-installed-image-audit.py'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile ci/installed-image-audit.py
+          python3 ci/test-installed-image-audit.py

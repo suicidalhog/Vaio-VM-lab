@@ -54,3 +54,18 @@ Envie ao proprietário os ZIPs de evidence-live e evidence-installed (se houver)
 
 **O que está aprovado:** boot UEFI Live em VM, payload, instalação de ferramentas livres, testes de código e interface, benchmarks sintéticos, leitura de CSV real.
 **O que permanece pendente:** instalação/reboot físico, compatibilidade específica do PC, personalização KDE real, estabilidade do MangoHud corrigido, LSFG/PoE na GPU física e medições cloud reais. Secure Boot tem evidência positiva no log da VM, com revalidação automatizada em curso.
+
+## Apêndice — perfis seguros de smoke test
+
+Na pasta toolkit, como usuário normal:
+```bash
+mkdir -p "$HOME/.local/bin"
+install -m 700 launch-safe.sh "$HOME/.local/bin/vaio-smoke"
+```
+Nas opções de inicialização Steam, escolha apenas um dos exemplos:
+```text
+bash "$HOME/.local/bin/vaio-smoke" poe2 baseline -- %command%
+bash "$HOME/.local/bin/vaio-smoke" poe2 fsr -- %command%
+bash "$HOME/.local/bin/vaio-smoke" poe1 game-mode -- %command%
+```
+Perfis aceitos: baseline, game-mode, fsr, fsr-native, fg2-50, fg2-75, fg3-50. Para FG, execute previamente healthcheck e validate do LSFG-VK, instale Lossless Scaling com sua própria licença e verifique a versão. Teste FG 2x inicialmente. O launcher verifica a presença do CLI e do perfil, mas isso não prova que a camada esteja ativa; confirme visualmente ou por logs próprios do LSFG. Para reverter, apague as opções de inicialização Steam. Estes perfis não produzem CSV do MangoHud e não podem fundamentar recomendações quantitativas.

@@ -14,7 +14,7 @@ def main():
     evidence=Path(sys.argv[1]);evidence.mkdir(exist_ok=True,parents=True)
     with sync_playwright() as p:
         browser=p.chromium.launch(headless=True)
-        ctx=browser.new_context(viewport={"width":1280,"height":800},locale="en-US")
+        ctx=browser.new_context(viewport={"width":1280,"height":800},locale="en-US",service_workers="block")
         ctx.route("**/*",lambda route:route.continue_() if route.request.url.startswith(ORIGIN) else route.abort())
         page=ctx.new_page()
         page.set_default_timeout(60000)
@@ -29,7 +29,7 @@ def main():
                 assert b.inner_text().strip()==expected
             b.click()
         def step(s):
-            page.wait_for_function("(s)=>window.location.hash==='#/'+s",PREFIX+s)
+            page.wait_for_function("(s)=>window.location.hash==='#/'+s",arg=PREFIX+s)
         try:
             page.goto(URL,wait_until="domcontentloaded")
             step("language");snap("01-language")

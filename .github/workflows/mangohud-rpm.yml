@@ -1,0 +1,42 @@
+name: VAIO MangoHud RPM backport qualification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/mangohud-rpm.yml'
+      - 'ci/mangohud-rpm-build.sh'
+      - 'ci/mangohud-rpm-runtime.sh'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify shell and rebuild signed upstream Fedora source RPM
+        run: |
+          set -euo pipefail
+          bash -n ci/mangohud-rpm-build.sh
+          bash -n ci/mangohud-rpm-runtime.sh
+          mkdir -p evidence/build evidence/runtime packages
+          docker run --rm --cpus=4 --memory=6g -v "$PWD:/src:ro" -v "$PWD/evidence/build:/evidence" -v "$PWD/packages:/packages" registry.fedoraproject.org/fedora:45 bash /src/ci/mangohud-rpm-build.sh
+      - name: Install local package in new clean Fedora container and test
+        run: |
+          docker run --rm --cpus=4 --memory=6g -v "$PWD:/src:ro" -v "$PWD/evidence/runtime:/evidence" -v "$PWD/packages:/pkg:ro" registry.fedoraproject.org/fedora:45 bash /src/ci/mangohud-rpm-runtime.sh
+      - name: Publish only software-Vulkan qualified RPM with source
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-mangohud-x86_64-rpm-software-qualified
+          path: packages/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Preserve build and qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-mangohud-rpm-evidence
+          path: evidence/
+          retention-days: 14

@@ -1,0 +1,37 @@
+name: VAIO RC4 actual launcher and MangoHud integration
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rc4-hud-integration.yml'
+      - 'ci/rc4-hud-integration.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-mangohud-x86_64-rpm-software-qualified
+          run-id: 49131989712
+          github-token: ${{ github.token }}
+          path: packages
+      - name: Verify exact qualified inputs and run real launcher
+        run: |
+          set -euo pipefail
+          bash -n ci/rc4-hud-integration.sh
+          git diff --exit-code 9c0d6ab2e6255f5803c04547e39e35877da9598e HEAD -- VAIO_VM_Lab_RC2.zip ci/prepare-rc4.py ci/prepare-rc3.py ci/patch-theme-restore.py ci/physical-qa.py ci/cloud-benchmark.py ci/verify-installed.sh docs/poe-cloud-lab.md docs/physical-test.md
+          mkdir evidence
+          docker run --rm --cpus=4 --memory=6g -v "$PWD:/src:ro" -v "$PWD/packages:/pkg:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 bash /src/ci/rc4-hud-integration.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-rc4-hud-integration-evidence
+          path: evidence/
+          retention-days: 14

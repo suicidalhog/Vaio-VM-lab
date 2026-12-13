@@ -10,7 +10,7 @@ bash /opt/vaio-gaming-kit/setup.sh --profiles-only
 root="$HOME/.local/share/vaio-gaming"
 conf="$HOME/.config"
 state="$HOME/.local/state/vaio-gaming"
-python3 /mnt/vaioqa/patch-theme-restore.py "$root"
+grep -Fq effective-colorscheme "$root/system.sh" || { echo "Integrated RC4 restore patch missing"; exit 1; }
 bash -n "$root/system.sh"
 qdb(){
   for q in qdbus6 qdbus-qt6 /usr/lib64/qt6/bin/qdbus qdbus; do

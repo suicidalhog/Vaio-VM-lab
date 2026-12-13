@@ -1,0 +1,29 @@
+name: VAIO cloud benchmark analyzer QA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ci/cloud-benchmark.py'
+      - 'ci/test-cloud-benchmark.py'
+      - '.github/workflows/cloud-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test analyzer using synthetic observations only
+        run: |
+          python3 -m py_compile ci/cloud-benchmark.py ci/test-cloud-benchmark.py
+          python3 ci/test-cloud-benchmark.py
+          python3 ci/cloud-benchmark.py --template cloud-observations.csv
+          python3 ci/cloud-benchmark.py cloud-observations.csv
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vaio-cloud-observation-template
+          path: cloud-observations.csv
+          retention-days: 7

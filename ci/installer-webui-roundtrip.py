@@ -59,6 +59,8 @@ def main():
                 time.sleep(2)
             return False
         passed=False
+        clean_guest_shutdown=False
+        qemu_closed_for_diagnostic=False
         with (e/"qemu.log").open("wb") as log:
             proc=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT)
             try:
@@ -96,18 +98,27 @@ def main():
                     try:
                         proc.wait(timeout=150)
                     except subprocess.TimeoutExpired:
-                        # Installer reboot can be delayed by the live session.
-                        # Explicit guest shutdown, never reset a running target.
+                        # Preserve the successfully installed disposable image even
+                        # if the guest cannot shut down. QMP quit is NOT a clean
+                        # guest shutdown. Never certify this path as such.
                         launch("konsole -e sudo systemctl poweroff")
-                        proc.wait(timeout=150)
-                    if proc.returncode!=0:raise RuntimeError("Guest did not shut down cleanly")
+                        try:
+                            proc.wait(timeout=90)
+                        except subprocess.TimeoutExpired:
+                            screen("05-shutdown-timeout")
+                            print("Guest shutdown timed out; closing QEMU for read-only disk diagnosis only.",flush=True)
+                            q("quit")
+                            proc.wait(timeout=60)
+                            qemu_closed_for_diagnostic=True
+                    if proc.returncode!=0:raise RuntimeError("QEMU process did not close normally")
+                    clean_guest_shutdown=not qemu_closed_for_diagnostic
 
             finally:
                 if proc.poll() is None:
                     proc.terminate()
                     try:proc.wait(10)
                     except subprocess.TimeoutExpired:proc.kill();proc.wait()
-                result={"disk_preflight":"VAIO_INSTALLER_DISK_PREFLIGHT_PASS" in serial().splitlines(),"installer_review":(e/"webui/review-verified.json").is_file(),"installation_performed":passed,"installed_disk_verified":False,"disk_only_boot_attempted":False,"installed_reboot_verified":False}
+                result={"disk_preflight":"VAIO_INSTALLER_DISK_PREFLIGHT_PASS" in serial().splitlines(),"installer_review":(e/"webui/review-verified.json").is_file(),"installation_performed":passed,"guest_shutdown_verified":clean_guest_shutdown,"qemu_closed_for_diagnostic":qemu_closed_for_diagnostic,"installed_disk_verified":False,"disk_only_boot_attempted":False,"installed_reboot_verified":False}
                 (e/"result.json").write_text(json.dumps(result,indent=2))
                 print(json.dumps(result,indent=2))
         if not passed:return 1
@@ -117,7 +128,7 @@ def main():
         for guestpath,filename in [("/etc/os-release","installed-os-release.txt"),("/opt/vaio-gaming-kit/PAYLOAD.sha256","installed-payload-manifest.txt"),("/etc/fstab","installed-fstab.txt")]:
             with (e/filename).open("w") as out:
                 subprocess.run(["virt-cat","-a",str(disk),guestpath],check=True,timeout=180,stdout=out,env=env)
-        assert "VERSION_ID=45" in (e/"installed-os-release.txt").read_text()
+        assert any(line in {"VERSION_ID=45",'VERSION_ID="45"'} for line in (e/"installed-os-release.txt").read_text().splitlines())
         assert "dashboard.py" in (e/"installed-payload-manifest.txt").read_text()
         subprocess.run([sys.executable,str(P(__file__).with_name("installed-image-audit.py")),str(disk),str(e/"installed-audit")],check=True,timeout=1200)
         result["installed_disk_verified"]=True
@@ -154,6 +165,7 @@ def main():
                     except subprocess.TimeoutExpired:proc.kill();proc.wait()
                 (e/"result.json").write_text(json.dumps(result,indent=2))
                 print(json.dumps(result,indent=2))
-        return 0 if result["installed_disk_verified"] and result["disk_only_boot_attempted"] else 1
+        # A diagnostic boot after a non-clean guest close cannot pass the full gate.
+        return 0 if result["guest_shutdown_verified"] and result["installed_disk_verified"] and result["disk_only_boot_attempted"] else 1
 
 if __name__=="__main__":raise SystemExit(main())

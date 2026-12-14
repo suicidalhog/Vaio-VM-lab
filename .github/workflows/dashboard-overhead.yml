@@ -1,0 +1,52 @@
+name: VAIO RC4 vs RC5 actual dashboard overhead
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/dashboard-overhead.yml'
+      - 'ci/dashboard-overhead-test.py'
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Compare actual dashboard polling and recording
+        run: |
+          mkdir evidence
+          docker run --rm --cpus=4 --memory=6g -v "$PWD:/src:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 bash -c '
+            set -euo pipefail
+            trap "chmod -R a+rX /evidence" EXIT
+            dnf -y install python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth unzip util-linux
+            echo "ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  /src/VAIO_VM_Lab_RC2.zip" | sha256sum -c -
+            useradd -m -s /bin/bash vaioqa
+            for ver in 4 5; do
+              unzip -q /src/VAIO_VM_Lab_RC2.zip -d "/tmp/rc$ver"
+              kit="/tmp/rc$ver/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2"
+              (cd "$kit" && sha256sum -c SHA256SUMS)
+              python3 "/src/ci/prepare-rc$ver.py" "$kit" /src/ci /src/docs
+              cp -a "$kit" "/home/vaioqa/rc$ver"
+            done
+            mkdir -p /home/vaioqa/results
+            chown -R vaioqa:vaioqa /home/vaioqa
+            for run in 1 2 3; do
+              order="4 5"; [[ $run != 2 ]] || order="5 4"
+              for ver in $order; do
+                runuser -u vaioqa -- xvfb-run -a -s "-screen 0 2560x1440x24" python3 /src/ci/dashboard-overhead-test.py "/home/vaioqa/rc$ver" --revision "RC$ver" --scenario other-tab --output "/home/vaioqa/results/rc$ver-inactive-$run.json"
+              done
+            done
+            for scenario in dashboard record-other-tab; do
+              runuser -u vaioqa -- xvfb-run -a -s "-screen 0 2560x1440x24" python3 /src/ci/dashboard-overhead-test.py /home/vaioqa/rc5 --revision RC5 --scenario "$scenario" --output "/home/vaioqa/results/rc5-$scenario.json"
+            done
+            cp /home/vaioqa/results/* /evidence/
+          '
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-dashboard-overhead
+          path: evidence/
+          retention-days: 14

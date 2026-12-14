@@ -104,3 +104,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC5 instalada e RC6 em composição
 
 [Relatório](reports/2026-12-14-rc5-installed-rc6-compose.md). RC5: Anaconda, 39 hashes, EFI/BLS e boot pelo disco até idioma do Plasma comprovados; shutdown não limpo e login pendente. [Reteste serial](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362894478) evita depender do foco de janela. [Composição RC6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362990396) iniciada a partir da fonte pré-validada. Entrega física continua em hold.
+
+## RC6 — boot aprovado, instalação em validação
+
+[Relatório](reports/2026-12-14-rc6-boot-first-run.md). [ISO RC6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362990396/artifacts/16796593578) passou UEFI nativo (44 s), Secure Boot e dez abas. [Instalação RC6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49380184917) exige handshake serial, 41 arquivos e reconhecimento visual do foco Next antes de avançar idioma. RC5 instalada auditada, mas shutdown ainda não limpo. Login e entrega física permanecem pendentes.

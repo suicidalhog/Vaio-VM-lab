@@ -84,3 +84,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC4 — instalação concluída pelo Anaconda, benchmark completo aprovado
 
 [Relatório de 14/12/2026](reports/2026-12-14-rc4-installation-benchmark.md): Anaconda apresentou sucesso em disco virtual exclusivo, mas a automação não completou desligamento/auditoria/reboot. Captura MangoHud de 119,808 s e 94.747 amostras aprovadas em Vulkan por software. Novo teste usa reinicialização nativa do instalador e auditoria do disco; entrega física permanece bloqueada.
+
+## RC5 — arquitetura de baixo consumo (em desenvolvimento)
+
+[Resource Lab e evidências](reports/2026-12-14-rc5-resource-lab.md) / [protocolo de otimização](docs/RESOURCE-LAB.md). Polling adaptativo, efeitos KWin reversíveis, décima aba Recursos, métricas CPU/RAM/GPU/I/O e setup que grava apenas arquivos alterados. Preflight inicial 41 testes e 10 abas aprovados; validação real de efeitos, repetição do teste de overhead e reinstalação sem gravações redundantes em andamento. RC4 preservada; não há ISO RC5 aprovada nem estimativa de ganho físico.

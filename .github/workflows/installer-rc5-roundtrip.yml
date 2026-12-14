@@ -1,0 +1,73 @@
+name: VAIO RC5 WebUI isolated installation roundtrip
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/installer-rc5-roundtrip.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vaio-rc5-webui-roundtrip
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC5-BOOT-CANDIDATE
+          path: candidate
+          run-id: 49282968505
+          github-token: ${{ github.token }}
+      - name: Prepare isolated QA harness and pinned browser
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence seed
+          echo 'ce1c1432ee5a4b1706ca71410bebbd404a5435f2fbed231b912cc38452ca7523  candidate/VAIO-Fedora45-KDE-RC5.iso' | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools python3-venv
+          if [[ -c /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
+          # Only on disposable hosted runner: supermin needs a readable kernel.
+          kernel="/boot/vmlinuz-$(uname -r)"
+          if [[ -f "$kernel" ]]; then sudo chmod a+r "$kernel"; fi
+          ls -l /boot/vmlinuz* | tee evidence/host-kernels.txt
+          export LIBGUESTFS_BACKEND=direct LIBGUESTFS_DEBUG=1 LIBGUESTFS_TRACE=1
+          timeout 240 libguestfs-test-tool > evidence/guestfs-preflight.log 2>&1
+          grep -F "===== TEST FINISHED OK =====" evidence/guestfs-preflight.log
+          # Test actual filesystem inspection before spending time installing.
+          truncate -s 256M "$RUNNER_TEMP/vaio-audit-test.raw"
+          guestfish -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : part-disk /dev/sda mbr : mkfs ext4 /dev/sda1 : mount /dev/sda1 / : write /probe VAIO_AUDIT_OK
+          guestfish --ro -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : mount-ro /dev/sda1 / : cat /probe | grep -F VAIO_AUDIT_OK
+          rm "$RUNNER_TEMP/vaio-audit-test.raw"
+          python3 -m venv qa-venv
+          qa-venv/bin/pip install playwright==1.51.0
+          qa-venv/bin/python -m playwright install --with-deps chromium
+          qa-venv/bin/python -m py_compile ci/installer-webui-roundtrip.py ci/installer-webui-drive.py ci/installer-loopback-proxy.py
+          bash -n ci/installer-guest-probe.sh
+          cp ci/installer-guest-probe.sh seed/probe.sh
+          cp ci/installer-loopback-proxy.py seed/relay.py
+          cat > seed/relay.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec > >(sudo tee /dev/ttyS0) 2>&1
+          python3 -u /mnt/vaioqa/relay.py
+          SH
+          bash -n seed/relay.sh
+          xorriso -as mkisofs -V VAIOQA -o seed.iso seed
+      - name: Run real guided Anaconda installation on fresh empty QCOW2
+        run: |
+          set -euo pipefail
+          qa-venv/bin/python ci/installer-webui-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC5.iso --seed seed.iso --evidence evidence --revision RC5
+      - name: Preserve installer stages, installed image checks and disk-only boot evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-rc5-webui-roundtrip-evidence
+          path: evidence/
+          retention-days: 14

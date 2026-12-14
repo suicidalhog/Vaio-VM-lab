@@ -100,3 +100,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC5 boot aprovado e RC6 processos qualificados
 
 [Relatório de aceitação](reports/2026-12-14-rc5-boot-rc6-process.md). [ISO RC5](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49282968505/artifacts/16751454055) passou UEFI/Secure Boot e 39 hashes, 10 abas. RC4 instalada chegou à configuração inicial Plasma via disco sem mídia, auditoria 35 arquivos aprovada; shutdown não limpo naquela execução, login não verificado. [Instalação RC5](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49331552552) iniciada. [RC6 classificação de processos](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49331628052) aprovada com cargas CPU/RAM/idle controladas. Sem ISO RC6 e sem homologação física.
+
+## RC5 instalada e RC6 em composição
+
+[Relatório](reports/2026-12-14-rc5-installed-rc6-compose.md). RC5: Anaconda, 39 hashes, EFI/BLS e boot pelo disco até idioma do Plasma comprovados; shutdown não limpo e login pendente. [Reteste serial](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362894478) evita depender do foco de janela. [Composição RC6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362990396) iniciada a partir da fonte pré-validada. Entrega física continua em hold.

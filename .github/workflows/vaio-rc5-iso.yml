@@ -1,0 +1,139 @@
+name: VAIO RC5 - integrated ISO build and native boot
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vaio-rc5-iso.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vaio-rc5-composition
+  cancel-in-progress: true
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require exact tested RC5 integration source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49282697344" --jq '{conclusion,head_sha,path}' > preflight.json
+          jq -e '.conclusion=="success" and .head_sha=="54997180b8825e8d658b618a177615b513c82cd7" and .path==".github/workflows/rc5-preflight.yml"' preflight.json
+          git diff --exit-code 54997180b8825e8d658b618a177615b513c82cd7 HEAD -- VAIO_VM_Lab_RC2.zip ci/prepare-rc5.py ci/prepare-rc4.py ci/prepare-rc3.py ci/patch-setup-idempotent.py ci/resource-lab.py ci/visual-lite.py ci/telemetry_policy.py ci/test-resource-lab.py docs/RESOURCE-LAB.md ci/patch-theme-restore.py ci/prepare-kiwi.py ci/physical-qa.py ci/cloud-benchmark.py ci/verify-installed.sh docs/poe-cloud-lab.md docs/physical-test.md
+      - name: Prepare disposable hosted runner
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p iso-work/evidence iso-out
+          df -h > iso-work/evidence/disk-before.txt
+          # Remove only unused preinstalled SDKs on this disposable GitHub VM.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          sudo apt-get clean
+          df -h | tee iso-work/evidence/disk-after.txt
+          avail=$(df -PB1 "$PWD" | awk 'NR==2 {print $4}')
+          if (( avail < 25*1024*1024*1024 )); then
+            echo "::error::KIWI requires at least 25 GiB free in this experimental hosted build; use a larger disposable runner."
+            exit 1
+          fi
+          echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  VAIO_VM_Lab_RC2.zip' | sha256sum -c -
+          cp VAIO_VM_Lab_RC2.zip ci/prepare-kiwi.py iso-work/
+          cp -r ci docs iso-work/
+      - name: Compose custom Fedora 45 KDE Live in disposable build container
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD/iso-work:/work" registry.fedoraproject.org/fedora:45 bash /work/ci/compose-rc5.sh
+      - name: Stage image and install QEMU
+        run: |
+          set -euo pipefail
+          sudo mv iso-work/VAIO-Fedora45-KDE-RC5.iso iso-out/
+          sudo cp iso-work/evidence/ISO.sha256 iso-out/SHA256SUMS
+          sudo chown -R "$(id -u):$(id -g)" iso-out
+          (cd iso-out && sha256sum -c SHA256SUMS)
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf grub-common xorriso mtools
+      - name: Audit actual ISO GRUB files and extract kernel for diagnostics
+        run: |
+          set -euo pipefail
+          mkdir -p iso-work/evidence/grub iso-work/diagnostic-kernel
+          iso=iso-out/VAIO-Fedora45-KDE-RC5.iso
+          xorriso -indev "$iso" -find / -name grub.cfg -exec lsdl -- > iso-work/evidence/grub/list.txt 2>&1
+          found=0; failed=0
+          for path in /boot/grub2/grub.cfg /EFI/BOOT/grub.cfg /EFI/fedora/grub.cfg; do
+            name=$(echo "$path" | tr / _)
+            dest="iso-work/evidence/grub/$name"
+            if xorriso -osirrox on -indev "$iso" -extract "$path" "$dest" >> iso-work/evidence/grub/extract.log 2>&1; then
+              found=$((found+1))
+              if ! grub-script-check "$dest" >> iso-work/evidence/grub/syntax.log 2>&1; then failed=$((failed+1)); fi
+            fi
+          done
+          printf 'found=%s\nfailed=%s\n' "$found" "$failed" | tee iso-work/evidence/grub/result.txt
+          # Extract both files only for a separate diagnostic path, never release criteria.
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/linux iso-work/diagnostic-kernel/linux > iso-work/evidence/grub/kernel-extract.log 2>&1 || true
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/initrd iso-work/diagnostic-kernel/initrd >> iso-work/evidence/grub/kernel-extract.log 2>&1 || true
+          printf 'source_commit=%s\n' "$(git rev-parse HEAD)" > iso-out/BUILD.txt
+      - name: Native UEFI boot and separate direct-kernel diagnostic on failure
+        run: |
+          set -euo pipefail
+          iso=iso-out/VAIO-Fedora45-KDE-RC5.iso
+          python3 -m py_compile ci/qemu-probe.py
+          rc=0
+          sudo python3 ci/qemu-probe.py --iso "$iso" --evidence iso-work/evidence/native --timeout 600 || rc=$?
+          if (( rc != 0 )); then
+            if [[ -s iso-work/diagnostic-kernel/linux && -s iso-work/diagnostic-kernel/initrd ]]; then
+              sudo python3 ci/qemu-probe.py --iso "$iso" --evidence iso-work/evidence/direct --timeout 360 --kernel iso-work/diagnostic-kernel/linux --initrd iso-work/diagnostic-kernel/initrd || true
+            fi
+            echo "::error::Native boot acceptance failed. Direct kernel probe cannot approve ISO."
+            exit 1
+          fi
+          grep -F 'GUI smoke OK: 10 abas' iso-work/evidence/native/serial.txt
+          grep -Fx 'failed=0' iso-work/evidence/grub/result.txt
+          grep -Eq '^found=[1-9][0-9]*$' iso-work/evidence/grub/result.txt
+          printf 'UEFI live smoke passed; secure boot gate follows\n' > iso-out/STATUS.txt
+      - name: Verify native Secure Boot of exact RC5 ISO
+        run: |
+          set -euo pipefail
+          sudo python3 ci/qemu-probe.py --iso iso-out/VAIO-Fedora45-KDE-RC5.iso --evidence iso-work/evidence/secure --timeout 600 --firmware /usr/share/OVMF/OVMF_CODE_4M.ms.fd --vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd --secure
+          sudo chown -R "$(id -u):$(id -g)" iso-work/evidence/secure
+          python3 ci/verify-secure-evidence.py iso-work/evidence/secure
+          grep -F 'GUI smoke OK: 10 abas' iso-work/evidence/secure/serial.txt
+          printf 'Native UEFI Live and Secure Boot approved in QEMU. Installed disk and physical hardware NOT certified.\n' > iso-out/STATUS.txt
+      - name: Preserve composed ISO on test failure (NOT approved)
+        if: failure()
+        run: |
+          if [[ -s iso-out/VAIO-Fedora45-KDE-RC5.iso && -s iso-out/SHA256SUMS ]]; then
+            (cd iso-out && sha256sum -c SHA256SUMS)
+            printf 'EXPERIMENTAL - BOOT NOT APPROVED - DO NOT INSTALL ON PHYSICAL HARDWARE\n' > iso-out/STATUS.txt
+          fi
+      - name: Upload experimental ISO only when boot or audit fails
+        if: failure() && hashFiles('iso-out/STATUS.txt') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: VAIO-Fedora45-KDE-RC5-EXPERIMENTAL-UNAPPROVED
+          path: iso-out/
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+      - name: Publish boot-tested candidate ISO
+        uses: actions/upload-artifact@v6
+        with:
+          name: VAIO-Fedora45-KDE-RC5-BOOT-CANDIDATE
+          path: iso-out/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+      - name: Export build and boot evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-kiwi-iso-evidence
+          path: iso-work/evidence/
+          retention-days: 7
+          if-no-files-found: warn

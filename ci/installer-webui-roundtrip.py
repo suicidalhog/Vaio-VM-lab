@@ -12,6 +12,7 @@ def main():
     p.add_argument("--iso",required=True,type=P)
     p.add_argument("--seed",required=True,type=P)
     p.add_argument("--evidence",required=True,type=P)
+    p.add_argument("--revision",choices=["RC4","RC5"],default="RC4")
     a=p.parse_args()
     iso=a.iso.resolve(strict=True);seed=a.seed.resolve(strict=True)
     assert iso.is_file() and seed.is_file() and iso!=seed
@@ -130,7 +131,7 @@ def main():
                 subprocess.run(["virt-cat","-a",str(disk),guestpath],check=True,timeout=180,stdout=out,env=env)
         assert any(line in {"VERSION_ID=45",'VERSION_ID="45"'} for line in (e/"installed-os-release.txt").read_text().splitlines())
         assert "dashboard.py" in (e/"installed-payload-manifest.txt").read_text()
-        subprocess.run([sys.executable,str(P(__file__).with_name("installed-image-audit.py")),str(disk),str(e/"installed-audit")],check=True,timeout=1200)
+        subprocess.run([sys.executable,str(P(__file__).with_name("installed-image-audit.py")),str(disk),str(e/"installed-audit"),"--revision",a.revision],check=True,timeout=1200)
         result["installed_disk_verified"]=True
         (e/"result.json").write_text(json.dumps(result,indent=2))
         # Boot same virtual disk and NVRAM, WITHOUT either installation medium.
@@ -156,6 +157,12 @@ def main():
                 if proc.poll() is not None:raise RuntimeError("Disk-only guest exited early")
                 screen("06-installed-disk-only")
                 result["disk_only_boot_attempted"]=True
+                # In RC5, capture one keyboard navigation attempt on first-run UI.
+                # No account creation, authentication, or success inferred.
+                if a.revision=="RC5":
+                    keys("ret")
+                    time.sleep(8)
+                    screen("07-first-run-next")
                 # Screenshot must be reviewed; never infer login/boot approval
                 # solely from the fact that QEMU remains running.
             finally:

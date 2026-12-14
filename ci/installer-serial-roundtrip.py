@@ -80,13 +80,14 @@ def main():
                 if not wait_marker("VAIO_INSTALLER_DISK_PREFLIGHT_PASS",45):
                     raise RuntimeError("Live disk preflight not observed")
                 screen("03-preflight")
+                if not wait_marker("VAIO_CI_SHUTDOWN_CHANNEL_READY",60):
+                    screen("03-serial-not-ready")
+                    raise RuntimeError("Serial service did not initialize during preflight")
                 launch("liveinst")
                 if not wait_marker("VAIO_INSTALLER_DISCOVERY_PASS",150):
                     screen("04-backend-failed")
                     raise RuntimeError("Backend readiness not observed")
                 screen("04-installer")
-                launch("konsole -e bash /mnt/vaioqa/relay.sh")
-                if not wait_marker("VAIO_CI_SHUTDOWN_CHANNEL_READY",60):raise RuntimeError("Serial shutdown control not ready")
                 if not wait_marker("VAIO_RESTRICTED_WEBUI_PROXY_READY",90):
                     screen("05-proxy-failed")
                     raise RuntimeError("Restricted installer relay not ready")

@@ -20,7 +20,7 @@ jobs:
           mkdir evidence
           docker run --rm --cpus=4 --memory=6g -v "$PWD:/src:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 bash -c '
             set -euo pipefail
-            trap "chmod -R a+rX /evidence" EXIT
+            trap "cp /home/vaioqa/results/* /evidence/ 2>/dev/null || true; chmod -R a+rX /evidence" EXIT
             dnf -y install python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth unzip util-linux
             echo "ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  /src/VAIO_VM_Lab_RC2.zip" | sha256sum -c -
             useradd -m -s /bin/bash vaioqa

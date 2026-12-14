@@ -1,0 +1,42 @@
+name: VAIO Plasma first-run screen guard
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/first-run-screen.yml'
+      - 'ci/first-run-screen.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-rc5-webui-roundtrip-evidence
+          run-id: 49331552552
+          github-token: ${{ github.token }}
+          path: captures
+      - name: Check genuine language page and reject all other real screenshots
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          ref=captures/07-first-run-next.ppm
+          python3 ci/first-run-screen.py "$ref" --reference "$ref" | tee evidence/positive.json
+          for name in 01-desktop 03-preflight 04-installer 05-after-browser 05-shutdown-timeout 06-installed-disk-only; do
+            rc=0
+            python3 ci/first-run-screen.py "captures/$name.ppm" --reference "$ref" > "evidence/$name.json" || rc=$?
+            test "$rc" = 1
+          done
+          echo "Known screenshot accepted; six real non-language screens rejected."
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-first-run-screen-guard
+          path: evidence/
+          retention-days: 14

@@ -1,0 +1,53 @@
+name: VAIO visual-lite actual Plasma validation
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/visual-lite-live.yml'
+      - 'ci/desktop-probe.py'
+      - 'ci/visual-lite-guest-probe.sh'
+      - 'ci/visual-lite.py'
+      - 'ci/resource-lab.py'
+      - 'ci/installer-guest-probe.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  discover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC4-BOOT-CANDIDATE
+          path: candidate
+          run-id: 49133135897
+          github-token: ${{ github.token }}
+      - name: Prepare read-only media and empty disposable VM
+        run: |
+          set -euo pipefail
+          mkdir evidence seed
+          echo 'e85de2c143c72718032b3ba7215cc77e8d9c5b59a6bafe0e0abc596beeb85829  candidate/VAIO-Fedora45-KDE-RC4.iso' | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso
+          bash -n ci/installer-guest-probe.sh ci/visual-lite-guest-probe.sh
+          bash -n ci/visual-lite-guest-probe.sh
+          python3 -m py_compile ci/desktop-probe.py
+          cp ci/installer-guest-probe.sh seed/probe.sh
+          cp ci/visual-lite-guest-probe.sh seed/theme.sh
+          cp ci/visual-lite.py ci/resource-lab.py seed/
+          python3 -m py_compile ci/visual-lite.py ci/resource-lab.py
+          xorriso -as mkisofs -V VAIOQA -o seed.iso seed
+      - name: Apply and restore light effects in actual Plasma; measure resource observations
+        run: |
+          sudo python3 ci/desktop-probe.py --iso candidate/VAIO-Fedora45-KDE-RC4.iso --seed seed.iso --evidence evidence
+      - name: Preserve KDE screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-visual-lite-live-evidence
+          path: evidence/
+          retention-days: 14

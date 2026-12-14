@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/rc5-preflight.yml'
       - 'ci/prepare-rc5.py'
+      - 'ci/patch-setup-idempotent.py'
+      - 'ci/test-setup-idempotent.py'
       - 'ci/patch-theme-restore.py'
       - 'ci/resource-lab.py'
       - 'ci/visual-lite.py'
@@ -56,6 +58,7 @@ jobs:
             runuser -u vaioqa -- python3 /home/vaioqa/kit/resource-lab.py capture --profile baseline --scenario synthetic-idle --host-tag ci --display xvfb --workload container --seconds 10 --interval 2 --output /home/vaioqa/resource-smoke.json
             cp /home/vaioqa/resource-smoke.json /evidence/
             python3 -c "import json; r=json.load(open(\"/evidence/resource-smoke.json\")); assert r[\"complete\"] and r[\"samples\"]==5 and r[\"metrics\"][\"mem_available_mib\"][\"samples\"]==5"
+            runuser -u vaioqa -- python3 /src/ci/test-setup-idempotent.py /home/vaioqa/kit | tee /evidence/setup-idempotent.log
             cp /home/vaioqa/physical-evidence/diagnostic.json /evidence/
             printf "%s\n" "RC5 preflight passed: no-HUD default, blocked affected RPM, ten GUI tabs, cloud tests." > /evidence/STATUS.txt
           '

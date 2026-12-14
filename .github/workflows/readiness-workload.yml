@@ -1,0 +1,34 @@
+name: VAIO RC6 controlled process readiness
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/readiness-workload.yml'
+      - 'ci/test-readiness-workload.py'
+      - 'ci/gaming-readiness.py'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Run bounded ordinary-user process workloads in Fedora
+        run: |
+          mkdir evidence
+          docker run --rm --cpus=2 --memory=1g -v "$PWD:/src:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 bash -c '
+            set -euo pipefail
+            dnf -y install python3 util-linux
+            useradd -m vaioqa
+            runuser -u vaioqa -- python3 /src/ci/test-readiness-workload.py /src/ci/gaming-readiness.py /home/vaioqa/result.json
+            cp /home/vaioqa/result.json /evidence/
+          '
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-readiness-workload-evidence
+          path: evidence/
+          retention-days: 14

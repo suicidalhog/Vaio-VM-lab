@@ -12,7 +12,8 @@ def main():
     p.add_argument("--iso",required=True,type=P)
     p.add_argument("--seed",required=True,type=P)
     p.add_argument("--evidence",required=True,type=P)
-    p.add_argument("--revision",choices=["RC4","RC5"],default="RC4")
+    p.add_argument("--revision",choices=["RC4","RC5","RC6"],default="RC4")
+    p.add_argument("--language-reference",type=P)
     a=p.parse_args()
     iso=a.iso.resolve(strict=True);seed=a.seed.resolve(strict=True)
     assert iso.is_file() and seed.is_file() and iso!=seed
@@ -60,6 +61,7 @@ def main():
                 if proc.poll() is not None:return False
                 time.sleep(2)
             return False
+        ctl=None
         passed=False
         clean_guest_shutdown=False
         qemu_closed_for_diagnostic=False
@@ -83,6 +85,11 @@ def main():
                 if not wait_marker("VAIO_CI_SHUTDOWN_CHANNEL_READY",60):
                     screen("03-serial-not-ready")
                     raise RuntimeError("Serial service did not initialize during preflight")
+                ctl=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+                ctl.settimeout(10)
+                ctl.connect(str(control))
+                ctl.sendall(b"VAIO_CI_PING\n")
+                if not wait_marker("VAIO_CI_SERIAL_PING_ACK",45):raise RuntimeError("Serial roundtrip handshake failed before installation")
                 launch("liveinst")
                 if not wait_marker("VAIO_INSTALLER_DISCOVERY_PASS",150):
                     screen("04-backend-failed")
@@ -104,10 +111,7 @@ def main():
                     # local serial port, never depend on desktop focus.
                     time.sleep(5)
                     if proc.poll() is None:
-                        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as ctl:
-                            ctl.settimeout(10)
-                            ctl.connect(str(control))
-                            ctl.sendall(b"VAIO_CI_SYNC_POWEROFF\n")
+                        ctl.sendall(b"VAIO_CI_SYNC_POWEROFF\n")
                         wait_marker("VAIO_CI_SYNC_POWEROFF_REQUESTED",60)
                     try:
                         proc.wait(timeout=150)
@@ -119,11 +123,12 @@ def main():
                     clean_guest_shutdown=not qemu_closed_for_diagnostic
 
             finally:
+                if ctl is not None:ctl.close()
                 if proc.poll() is None:
                     proc.terminate()
                     try:proc.wait(10)
                     except subprocess.TimeoutExpired:proc.kill();proc.wait()
-                result={"disk_preflight":"VAIO_INSTALLER_DISK_PREFLIGHT_PASS" in serial().splitlines(),"installer_review":(e/"webui/review-verified.json").is_file(),"installation_performed":passed,"guest_shutdown_verified":clean_guest_shutdown,"serial_poweroff_requested":"VAIO_CI_SYNC_POWEROFF_REQUESTED" in serial().splitlines(),"qemu_closed_for_diagnostic":qemu_closed_for_diagnostic,"installed_disk_verified":False,"disk_only_boot_attempted":False,"installed_reboot_verified":False}
+                result={"disk_preflight":"VAIO_INSTALLER_DISK_PREFLIGHT_PASS" in serial().splitlines(),"installer_review":(e/"webui/review-verified.json").is_file(),"installation_performed":passed,"guest_shutdown_verified":clean_guest_shutdown,"serial_handshake_verified":"VAIO_CI_SERIAL_PING_ACK" in serial().splitlines(),"serial_poweroff_requested":"VAIO_CI_SYNC_POWEROFF_REQUESTED" in serial().splitlines(),"qemu_closed_for_diagnostic":qemu_closed_for_diagnostic,"installed_disk_verified":False,"disk_only_boot_attempted":False,"installed_reboot_verified":False}
                 (e/"result.json").write_text(json.dumps(result,indent=2))
                 print(json.dumps(result,indent=2))
         if not passed:return 1
@@ -163,7 +168,7 @@ def main():
                 result["disk_only_boot_attempted"]=True
                 # In RC5, capture one keyboard navigation attempt on first-run UI.
                 # No account creation, authentication, or success inferred.
-                if a.revision=="RC5":
+                if a.revision in {"RC5","RC6"}:
                     keys("ret")
                     time.sleep(8)
                     screen("07-first-run-next")
@@ -171,7 +176,22 @@ def main():
                     # selection or login is certified from keyboard input alone.
                     keys("tab");time.sleep(1);screen("08-first-run-tab-1")
                     keys("tab");time.sleep(1);screen("09-first-run-tab-2")
-                    keys("tab");time.sleep(1);screen("10-first-run-tab-3")
+                    if a.language_reference:
+                        # Two tabs selected Next in the reviewed RC5 recording.
+                        # Require both the initial screen and the focused screen
+                        # to match the known language page before sending Enter.
+                        check=[sys.executable,str(P(__file__).with_name("first-run-screen.py"))]
+                        guard=[]
+                        for name in ("07-first-run-next","09-first-run-tab-2"):
+                            r=subprocess.run(check+[str(e/(name+".ppm")),"--reference",str(a.language_reference)],capture_output=True,text=True)
+                            guard.append({"capture":name,"exit":r.returncode,"output":r.stdout})
+                        (e/"language-guard.json").write_text(json.dumps(guard,indent=2))
+                        if all(x["exit"]==0 for x in guard):
+                            keys("ret");time.sleep(8);screen("10-after-language-next")
+                            result["language_navigation_attempted"]=True
+                        else:result["language_navigation_attempted"]=False
+                    else:
+                        keys("tab");time.sleep(1);screen("10-first-run-tab-3")
                 # Screenshot must be reviewed; never infer login/boot approval
                 # solely from the fact that QEMU remains running.
             finally:

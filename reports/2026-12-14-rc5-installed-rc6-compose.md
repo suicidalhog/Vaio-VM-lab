@@ -1,0 +1,13 @@
+# RC5 installed first-run and RC6 composition — 2026-12-14
+
+## Observed RC5 installed boot
+[Run 49331552552](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49331552552), [evidence](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49331552552/artifacts/16779758854).
+Anaconda succeeded on the fresh 64 GiB QCOW2. Read-only audit verified Fedora 45, EFI loader, BLS boot entries and all 39 payload hashes (manifest SHA256 0f9f093daecad56434b1f088e215ce124d6d866a02dbcdf13e7deb2a8367dfd8). Disk-only QEMU serial records OVMF starting Fedora shimx64.efi from GPT partition. Visual review of 07-first-run-next.ppm confirms actual Plasma language selection after pressing Enter at the welcome screen. No ISO/seed/NIC on the disk-only boot. User creation and desktop login were not completed. Guest shutdown timed out and the QEMU diagnostic close was used; overall workflow correctly failed.
+
+The shutdown-timeout screenshot shows the poweroff command typed into the foreground relay terminal, not executed in KRunner. New CI-only script installer-serial-shutdown.sh uses a dedicated second virtual serial port and a transient root service on the isolated Live guest, started before installation. Guards require exact test DMI, overlay, virtualization and fresh sole vda. Only a fixed sync/poweroff request is accepted; no arbitrary commands or external network. Host sends it after observed installer completion if the native reboot has not exited QEMU. Script lives on read-only QA seed, not in release ISO. [New serial roundtrip](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362894478) is running and captures first-run focus navigation; no login inferred.
+
+## Independent evidence verification
+ci/verify-installed-evidence.py checks actual installed audit, revision-specific payload count, exact same QCOW2 in disk-only launch, firmware, no ISO/seed/network and recorded Fedora shim start. It explicitly reports no desktop login or release approval. [Workflow](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49363191948) uses actual RC4/RC5 artifacts and negative wrong-revision/attached-ISO controls. The revision-specific audit unit test workflow [49331746844](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49331746844) passed.
+
+## RC6 composition
+[Build 49362990396](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362990396) started from exact RC6 integration source preflight 49287521416 (48 tests, 10 tabs), preserving RC5. Includes on-demand process/storage readiness and all previous efficiency changes. Image remains unapproved until checksum, native UEFI, Secure Boot and ten-tab verification finish. No physical tester requested; physical CPU/GPU/SSD and actual gameplay metrics remain outstanding.

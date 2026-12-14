@@ -1,0 +1,52 @@
+name: VAIO installed boot evidence verification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/installed-evidence.yml'
+      - 'ci/verify-installed-evidence.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-rc4-webui-roundtrip-evidence
+          run-id: 49287257671
+          github-token: ${{ github.token }}
+          path: rc4
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-rc5-webui-roundtrip-evidence
+          run-id: 49331552552
+          github-token: ${{ github.token }}
+          path: rc5
+      - name: Verify real installed disk evidence and reject wrong revision or attached ISO
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 ci/verify-installed-evidence.py rc4 --revision RC4 | tee evidence/rc4.json
+          python3 ci/verify-installed-evidence.py rc5 --revision RC5 | tee evidence/rc5.json
+          if python3 ci/verify-installed-evidence.py rc4 --revision RC5; then exit 1; fi
+          cp -a rc5 bad
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("bad/disk-only-command.json")
+          d=json.loads(p.read_text());d += ["-drive","file=unexpected.iso,media=cdrom"];p.write_text(json.dumps(d))
+          PY
+          if python3 ci/verify-installed-evidence.py bad --revision RC5; then exit 1; fi
+          echo "Both negative controls rejected."
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-installed-boot-verdicts
+          path: evidence/
+          retention-days: 14

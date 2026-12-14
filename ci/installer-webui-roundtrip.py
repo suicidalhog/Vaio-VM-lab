@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Install into an isolated fresh QCOW2 using accessible Anaconda UI; attempt disk-only reboot.
-A single fresh QCOW2 target is attached. Network disabled. Capture evidence for UI automation.
+One fresh QCOW2; restricted host-loopback networking only during Live install.
 """
 import argparse, importlib.util, json, os, pathlib, shutil, subprocess, tempfile, time, sys
 P=pathlib.Path
@@ -90,10 +90,16 @@ def main():
                 with (e/"browser.log").open("w") as out:
                     ret=subprocess.run([sys.executable,str(P(__file__).with_name("installer-webui-drive.py")),str(browser_dir)],stdout=out,stderr=subprocess.STDOUT,timeout=2050)
                 passed=ret.returncode==0 and (browser_dir/"installer-success.json").is_file()
-                screen("05-after-browser")
+                if proc.poll() is None:
+                    screen("05-after-browser")
                 if passed:
-                    q("system_powerdown")
-                    proc.wait(timeout=120)
+                    try:
+                        proc.wait(timeout=150)
+                    except subprocess.TimeoutExpired:
+                        # Installer reboot can be delayed by the live session.
+                        # Explicit guest shutdown, never reset a running target.
+                        launch("konsole -e sudo systemctl poweroff")
+                        proc.wait(timeout=150)
                     if proc.returncode!=0:raise RuntimeError("Guest did not shut down cleanly")
 
             finally:
@@ -113,7 +119,9 @@ def main():
                 subprocess.run(["virt-cat","-a",str(disk),guestpath],check=True,timeout=180,stdout=out,env=env)
         assert "VERSION_ID=45" in (e/"installed-os-release.txt").read_text()
         assert "dashboard.py" in (e/"installed-payload-manifest.txt").read_text()
+        subprocess.run([sys.executable,str(P(__file__).with_name("installed-image-audit.py")),str(disk),str(e/"installed-audit")],check=True,timeout=1200)
         result["installed_disk_verified"]=True
+        (e/"result.json").write_text(json.dumps(result,indent=2))
         # Boot same virtual disk and NVRAM, WITHOUT either installation medium.
         bootcmd=[];skip=False
         for arg in cmd:

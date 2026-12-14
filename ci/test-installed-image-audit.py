@@ -21,6 +21,13 @@ class PayloadTests(unittest.TestCase):
                 f.write(hashlib.sha256((self.root/n).read_bytes()).hexdigest()+"  "+n+"\n")
         self.assertEqual(audit.verify_payload(self.root,"RC5")["checked_files"],39)
         with self.assertRaises(ValueError):audit.verify_payload(self.root,"RC4")
+    def test_rc6_valid(self):
+        with self.manifest.open("a") as f:
+            for n in sorted(audit.RC5_EXTRA|audit.RC6_EXTRA):
+                (self.root/n).write_text(n)
+                f.write(hashlib.sha256((self.root/n).read_bytes()).hexdigest()+"  "+n+"\n")
+        self.assertEqual(audit.verify_payload(self.root,"RC6")["checked_files"],41)
+        with self.assertRaises(ValueError):audit.verify_payload(self.root,"RC5")
     def test_rc4_cannot_pass_rc5(self):
         with self.assertRaises(ValueError):audit.verify_payload(self.root,"RC5")
     def test_modified(self):

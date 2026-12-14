@@ -80,3 +80,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC4: personalização integrada aprovada
 
 [Relatório atualizado](reports/2026-12-13-rc4-desktop-webui.md). Tema e restauração passaram diretamente na ISO RC4, UEFI e Secure Boot já aprovados. A interface do Anaconda está funcional, porém AT-SPI não expõe os controles internos. Nova automação usa seletores WebUI em VM restrita, com disco exclusivamente descartável. Teste real do launcher confirmou baseline e início do renderizador; captura por teclado permanece em teste. Entrega física ainda bloqueada.
+
+## RC4 — instalação concluída pelo Anaconda, benchmark completo aprovado
+
+[Relatório de 14/12/2026](reports/2026-12-14-rc4-installation-benchmark.md): Anaconda apresentou sucesso em disco virtual exclusivo, mas a automação não completou desligamento/auditoria/reboot. Captura MangoHud de 119,808 s e 94.747 amostras aprovadas em Vulkan por software. Novo teste usa reinicialização nativa do instalador e auditoria do disco; entrega física permanece bloqueada.

@@ -92,3 +92,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC5 — eficiência qualificada em software
 
 [Relatório e evidências](reports/2026-12-14-rc5-efficiency-qualification.md): 3 repetições confirmam zero leituras/redesenhos em aba inativa e redução descritiva de 16,9% no tempo de CPU do processo; gravação preservada. Perfil visual aplica/restaura em Wayland, sem demonstração de economia GPU (efeitos já não carregados na VM). Setup seletivo: 0/44 gravações em reinstalação idêntica, 1/44 em alteração de um arquivo. [ISO RC5 em composição](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49282968505). RC4 permanece referência. Entrega física bloqueada até revisão de instalação e reboot.
+
+## RC6 — Gaming Readiness (camada de desenvolvimento)
+
+[Relatório](reports/2026-12-14-rc6-readiness.md). [Preflight aprovado](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49287521416): 48 testes, dez abas, diagnósticos local/cloud reais, inventário de logs/backups e reinstalação idêntica 0/46 arquivos regravados. Ferramenta sob demanda, sem daemon, sem matar processos ou apagar dados. RC5 em composição independente; RC4 instalação/shutdown observados, auditoria bloqueada pelo supermin do host. Novo pré-teste libguestfs em execução. Sem ISO RC6 aprovada.

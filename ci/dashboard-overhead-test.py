@@ -23,7 +23,9 @@ app.draw=draw
 app.update_idletasks()
 if a.scenario!="dashboard":app.tabs.select(1)
 if a.scenario=="record-other-tab":app.record=a.output.with_suffix(".csv")
-app.update_idletasks()
+app.update()
+# Initial widget layout/configure is outside the timed sampling interval.
+counts.update(sensor_reads=0,draws=0)
 wall=time.monotonic();cpu=time.process_time()
 app.after(12000,app.quit)
 app.mainloop()

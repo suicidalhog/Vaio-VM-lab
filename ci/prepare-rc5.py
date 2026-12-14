@@ -3,6 +3,8 @@
 import pathlib,shutil,subprocess,sys
 kit,ci,docs=[pathlib.Path(x).resolve() for x in sys.argv[1:]]
 subprocess.run([sys.executable,str(ci/"prepare-rc4.py"),str(kit),str(ci),str(docs)],check=True)
+subprocess.run([sys.executable,str(ci/"patch-setup-idempotent.py"),str(kit)],check=True)
+subprocess.run(["bash","-n",str(kit/"setup.sh")],check=True)
 p=kit/"dashboard.py";s=p.read_text()
 def change(old,new):
     global s

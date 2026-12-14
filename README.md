@@ -96,3 +96,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC6 — Gaming Readiness (camada de desenvolvimento)
 
 [Relatório](reports/2026-12-14-rc6-readiness.md). [Preflight aprovado](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49287521416): 48 testes, dez abas, diagnósticos local/cloud reais, inventário de logs/backups e reinstalação idêntica 0/46 arquivos regravados. Ferramenta sob demanda, sem daemon, sem matar processos ou apagar dados. RC5 em composição independente; RC4 instalação/shutdown observados, auditoria bloqueada pelo supermin do host. Novo pré-teste libguestfs em execução. Sem ISO RC6 aprovada.
+
+## RC5 boot aprovado e RC6 processos qualificados
+
+[Relatório de aceitação](reports/2026-12-14-rc5-boot-rc6-process.md). [ISO RC5](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49282968505/artifacts/16751454055) passou UEFI/Secure Boot e 39 hashes, 10 abas. RC4 instalada chegou à configuração inicial Plasma via disco sem mídia, auditoria 35 arquivos aprovada; shutdown não limpo naquela execução, login não verificado. [Instalação RC5](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49331552552) iniciada. [RC6 classificação de processos](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49331628052) aprovada com cargas CPU/RAM/idle controladas. Sem ISO RC6 e sem homologação física.

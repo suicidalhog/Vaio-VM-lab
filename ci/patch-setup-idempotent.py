@@ -9,20 +9,35 @@ s=s[:start]+'''# Write and back up only changed files. Identical setup is a no-o
 backup="$root/backups/$(date +%Y%m%d-%H%M%S)-$$"
 changed=0
 unchanged=0
+# Serialize local setup invocations (util-linux is present in Fedora).
+exec 9>"$root/.setup.lock"
+flock -n 9 || { echo "Outra instalacao em curso"; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 copy_if_changed(){
   local src=$1 dst=$2 mode=$3 saved=$4
   [[ -f "$src" && ! -L "$src" ]] || { echo "Origem invalida: $src"; exit 1; }
   [[ ! -L "$dst" && ( ! -e "$dst" || -f "$dst" ) ]] || { echo "Destino invalido: $dst"; exit 1; }
-  if [[ -f "$dst" ]] && cmp -s -- "$src" "$dst" && [[ $(stat -c %a "$dst") == "$mode" ]]; then
-    unchanged=$((unchanged+1)); return
+  if [[ -f "$dst" ]]; then
+    local src_hash dst_hash dst_mode
+    src_hash=$(sha256sum < "$src")
+    dst_hash=$(sha256sum < "$dst")
+    dst_mode=$(stat -c %a -- "$dst")
+    if [[ "$src_hash" == "$dst_hash" && "$dst_mode" == "$mode" ]]; then
+      unchanged=$((unchanged+1)); return
+    fi
   fi
   if [[ -f "$dst" ]]; then
     mkdir -p -- "$backup"
     cp -a -- "$dst" "$backup/$saved"
   fi
-  install -m "$mode" -- "$src" "$dst"
+  # Atomic replacement on the destination filesystem. Preserve old file on failure.
+  local staged
+  staged=$(mktemp -- "$(dirname -- "$dst")/.vaio-install.XXXXXXXX")
+  if ! install -m "$mode" -- "$src" "$staged" || ! mv -fT -- "$staged" "$dst"; then
+    rm -f -- "$staged"
+    echo "Falha de gravacao: $dst"; exit 1
+  fi
   changed=$((changed+1))
 }
 while IFS= read -r f; do

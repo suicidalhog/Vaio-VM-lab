@@ -14,6 +14,7 @@ def main():
     p.add_argument("--evidence",required=True,type=P)
     p.add_argument("--revision",choices=["RC4","RC5","RC6"],default="RC4")
     p.add_argument("--language-reference",type=P)
+    p.add_argument("--focus-reference",type=P)
     a=p.parse_args()
     iso=a.iso.resolve(strict=True);seed=a.seed.resolve(strict=True)
     assert iso.is_file() and seed.is_file() and iso!=seed
@@ -176,14 +177,16 @@ def main():
                     # selection or login is certified from keyboard input alone.
                     keys("tab");time.sleep(1);screen("08-first-run-tab-1")
                     keys("tab");time.sleep(1);screen("09-first-run-tab-2")
-                    if a.language_reference:
+                    if a.language_reference and a.focus_reference:
                         # Two tabs selected Next in the reviewed RC5 recording.
                         # Require both the initial screen and the focused screen
                         # to match the known language page before sending Enter.
                         check=[sys.executable,str(P(__file__).with_name("first-run-screen.py"))]
                         guard=[]
                         for name in ("07-first-run-next","09-first-run-tab-2"):
-                            r=subprocess.run(check+[str(e/(name+".ppm")),"--reference",str(a.language_reference)],capture_output=True,text=True)
+                            focused=name=="09-first-run-tab-2"
+                            ref=a.focus_reference if focused else a.language_reference
+                            r=subprocess.run(check+[str(e/(name+".ppm")),"--reference",str(ref)]+(["--focused"] if focused else []),capture_output=True,text=True)
                             guard.append({"capture":name,"exit":r.returncode,"output":r.stdout})
                         (e/"language-guard.json").write_text(json.dumps(guard,indent=2))
                         if all(x["exit"]==0 for x in guard):

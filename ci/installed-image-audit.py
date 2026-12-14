@@ -10,7 +10,9 @@ EXPECTED={"dashboard.py","dashboard_core.py","setup.sh","system.sh","launch.sh",
           "hud-qualify.sh","physical-qa.py","cloud-benchmark.py","RC4-NOTICE.md",
           "verify-installed.sh","install-files.txt"}
 
-def verify_payload(root):
+RC5_EXTRA={"RESOURCE-LAB.md","resource-lab.py","telemetry_policy.py","visual-lite.py"}
+
+def verify_payload(root,revision="RC4"):
     root=P(root)
     manifest=root/"PAYLOAD.sha256"
     if not manifest.is_file() or manifest.is_symlink():
@@ -25,13 +27,15 @@ def verify_payload(root):
         if path.is_symlink() or not path.is_file():raise ValueError("Missing or unsafe payload: "+name)
         if hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError("Hash mismatch: "+name)
         files[name]=digest
-    if not EXPECTED.issubset(files) or len(files)<35:
-        raise ValueError("Incomplete RC4 manifest")
+    expected=EXPECTED | (RC5_EXTRA if revision=="RC5" else set())
+    count=39 if revision=="RC5" else 35
+    if not expected.issubset(files) or len(files)!=count:
+        raise ValueError("Incomplete or unexpected "+revision+" manifest")
     actual={p.name for p in root.iterdir() if p.name!="PAYLOAD.sha256"}
     if actual!=set(files):raise ValueError("Untracked payload entries: "+str(sorted(actual-set(files))))
     return {"checked_files":len(files),"manifest_sha256":hashlib.sha256(manifest.read_bytes()).hexdigest()}
 
-def audit(disk,out):
+def audit(disk,out,revision="RC4"):
     disk=P(disk).resolve(strict=True);out=P(out)
     if not disk.is_file() or disk.suffix!=".qcow2" or disk.name!="target.qcow2" or not disk.parent.name.startswith("vaio-install-ci-"):
         raise ValueError("Only the harness-created target.qcow2 is accepted")
@@ -51,7 +55,7 @@ def audit(disk,out):
     # guestfish --ro: no host mount or modification of installed filesystem.
     with tempfile.TemporaryDirectory(prefix="vaio-payload-audit-") as tmp:
         run("guestfish","--ro","-a",str(disk),"-i","copy-out","/opt/vaio-gaming-kit",tmp)
-        payload=verify_payload(P(tmp)/"vaio-gaming-kit")
+        payload=verify_payload(P(tmp)/"vaio-gaming-kit",revision)
     efi=run("virt-ls","-a",str(disk),"-R","/boot/efi/EFI")
     (out/"efi-files.txt").write_text(efi)
     efi_lower=efi.lower()
@@ -61,7 +65,7 @@ def audit(disk,out):
     (out/"boot-entries.txt").write_text(bls)
     if not any(x.endswith(".conf") for x in bls.splitlines()):
         raise ValueError("No installed BLS boot entry")
-    result={"passed":True,"disk_read_only":True,"fedora45":True,"efi_loader_present":True,"boot_entry_present":True,
+    result={"passed":True,"revision":revision,"disk_read_only":True,"fedora45":True,"efi_loader_present":True,"boot_entry_present":True,
             "payload":payload,"native_boot_verified":False,"desktop_login_verified":False}
     (out/"installed-image-audit.json").write_text(json.dumps(result,indent=2)+"\n")
     print(json.dumps(result,indent=2))
@@ -69,4 +73,5 @@ def audit(disk,out):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("disk",type=P);p.add_argument("output",type=P)
-    a=p.parse_args();audit(a.disk,a.output)
+    p.add_argument("--revision",choices=["RC4","RC5"],default="RC4")
+    a=p.parse_args();audit(a.disk,a.output,a.revision)

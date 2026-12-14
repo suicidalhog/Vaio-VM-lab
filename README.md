@@ -88,3 +88,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC5 — arquitetura de baixo consumo (em desenvolvimento)
 
 [Resource Lab e evidências](reports/2026-12-14-rc5-resource-lab.md) / [protocolo de otimização](docs/RESOURCE-LAB.md). Polling adaptativo, efeitos KWin reversíveis, décima aba Recursos, métricas CPU/RAM/GPU/I/O e setup que grava apenas arquivos alterados. Preflight inicial 41 testes e 10 abas aprovados; validação real de efeitos, repetição do teste de overhead e reinstalação sem gravações redundantes em andamento. RC4 preservada; não há ISO RC5 aprovada nem estimativa de ganho físico.
+
+## RC5 — eficiência qualificada em software
+
+[Relatório e evidências](reports/2026-12-14-rc5-efficiency-qualification.md): 3 repetições confirmam zero leituras/redesenhos em aba inativa e redução descritiva de 16,9% no tempo de CPU do processo; gravação preservada. Perfil visual aplica/restaura em Wayland, sem demonstração de economia GPU (efeitos já não carregados na VM). Setup seletivo: 0/44 gravações em reinstalação idêntica, 1/44 em alteração de um arquivo. [ISO RC5 em composição](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49282968505). RC4 permanece referência. Entrega física bloqueada até revisão de instalação e reboot.

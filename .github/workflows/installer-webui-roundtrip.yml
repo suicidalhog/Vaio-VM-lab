@@ -36,6 +36,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools python3-venv
           if [[ -c /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
+          # Only on disposable hosted runner: supermin needs a readable kernel.
+          kernel="/boot/vmlinuz-$(uname -r)"
+          if [[ -f "$kernel" ]]; then sudo chmod a+r "$kernel"; fi
+          ls -l /boot/vmlinuz* | tee evidence/host-kernels.txt
+          export LIBGUESTFS_BACKEND=direct LIBGUESTFS_DEBUG=1 LIBGUESTFS_TRACE=1
+          timeout 240 libguestfs-test-tool > evidence/guestfs-preflight.log 2>&1
+          grep -F "===== TEST FINISHED OK =====" evidence/guestfs-preflight.log
+          # Test actual filesystem inspection before spending time installing.
+          truncate -s 256M "$RUNNER_TEMP/vaio-audit-test.raw"
+          guestfish -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : part-disk /dev/sda mbr : mkfs ext4 /dev/sda1 : mount /dev/sda1 / : write /probe VAIO_AUDIT_OK
+          guestfish --ro -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : mount-ro /dev/sda1 / : cat /probe | grep -F VAIO_AUDIT_OK
+          rm "$RUNNER_TEMP/vaio-audit-test.raw"
           python3 -m venv qa-venv
           qa-venv/bin/pip install playwright==1.51.0
           qa-venv/bin/python -m playwright install --with-deps chromium

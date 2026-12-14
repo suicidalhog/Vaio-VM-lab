@@ -13,6 +13,16 @@ class PayloadTests(unittest.TestCase):
         self.manifest.write_text("".join(hashlib.sha256((self.root/n).read_bytes()).hexdigest()+"  "+n+"\n" for n in self.names))
     def test_valid(self):
         self.assertEqual(audit.verify_payload(self.root)["checked_files"],35)
+    def test_rc5_valid(self):
+        for n in sorted(audit.RC5_EXTRA):
+            (self.root/n).write_text(n)
+        with self.manifest.open("a") as f:
+            for n in sorted(audit.RC5_EXTRA):
+                f.write(hashlib.sha256((self.root/n).read_bytes()).hexdigest()+"  "+n+"\n")
+        self.assertEqual(audit.verify_payload(self.root,"RC5")["checked_files"],39)
+        with self.assertRaises(ValueError):audit.verify_payload(self.root,"RC4")
+    def test_rc4_cannot_pass_rc5(self):
+        with self.assertRaises(ValueError):audit.verify_payload(self.root,"RC5")
     def test_modified(self):
         (self.root/"dashboard.py").write_text("modified")
         with self.assertRaisesRegex(ValueError,"Hash mismatch"):audit.verify_payload(self.root)

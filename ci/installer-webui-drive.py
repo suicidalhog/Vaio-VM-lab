@@ -57,6 +57,13 @@ def main():
             snap("06-install-complete")
             (evidence/"installer-success.json").write_text(json.dumps({"anaconda_progress_success":True}))
             print("VAIO_WEBUI_INSTALL_COMPLETE",flush=True)
+            # Reboot using the installer itself. QEMU -no-reboot exits on reset.
+            # Persist completion before clicking; transport may close on reboot.
+            try:
+                page.locator(".anaconda-screen-progress-status-success button").filter(has_text="Reboot").click(timeout=15000)
+                print("VAIO_WEBUI_REBOOT_REQUESTED",flush=True)
+            except Exception as exc:
+                print("VAIO_WEBUI_REBOOT_TRANSPORT "+repr(exc),flush=True)
         except Exception:
             try:snap("failure")
             except Exception:pass

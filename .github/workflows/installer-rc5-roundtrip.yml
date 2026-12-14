@@ -52,19 +52,42 @@ jobs:
           qa-venv/bin/python -m playwright install --with-deps chromium
           qa-venv/bin/python -m py_compile ci/installer-webui-roundtrip.py ci/installer-webui-drive.py ci/installer-loopback-proxy.py
           bash -n ci/installer-guest-probe.sh
-          cp ci/installer-guest-probe.sh seed/probe.sh
+          cp ci/installer-guest-probe.sh seed/probe-base.sh
           cp ci/installer-loopback-proxy.py seed/relay.py
           cp ci/installer-serial-shutdown.sh seed/shutdown.sh
           bash -n seed/shutdown.sh
           qa-venv/bin/python -m py_compile ci/installer-serial-roundtrip.py
+          cat > seed/probe.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec >/dev/ttyS0 2>&1
+          [[ $EUID == 0 && $(cat /sys/class/dmi/id/product_name) == VAIO-INSTALL-CI ]]
+          [[ $(findmnt -n -o FSTYPE /) == overlay ]]
+          bash /mnt/vaioqa/probe-base.sh
+          # Start root shutdown control and unprivileged relay before opening Anaconda.
+          # Both run only in the disposable CI Live session.
+          [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]
+          echo VAIO_STARTING_SERIAL_SERVICE
+          if ! systemctl is-active --quiet vaio-ci-shutdown.service; then
+            systemd-run --unit=vaio-ci-shutdown --collect /usr/bin/bash /mnt/vaioqa/shutdown.sh
+          fi
+          if ! systemctl is-active --quiet vaio-ci-relay.service; then
+            systemd-run --unit=vaio-ci-relay --collect --uid="$SUDO_USER" --property=StandardOutput=append:/dev/ttyS0 --property=StandardError=inherit /usr/bin/bash /mnt/vaioqa/relay.sh
+          fi
+          SH
           cat > seed/relay.sh <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
-          exec > >(sudo tee /dev/ttyS0) 2>&1
-          sudo -n systemd-run --unit=vaio-ci-shutdown --collect /usr/bin/bash /mnt/vaioqa/shutdown.sh
-          python3 -u /mnt/vaioqa/relay.py
+          for i in $(seq 1 180); do
+            if [[ -f /run/anaconda/backend_ready ]]; then
+              exec python3 -u /mnt/vaioqa/relay.py
+            fi
+            sleep 1
+          done
+          echo VAIO_RELAY_BACKEND_TIMEOUT
+          exit 1
           SH
-          bash -n seed/relay.sh
+          bash -n seed/probe.sh seed/relay.sh
           xorriso -as mkisofs -V VAIOQA -o seed.iso seed
       - name: Run real guided Anaconda installation on fresh empty QCOW2
         run: |

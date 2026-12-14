@@ -4,6 +4,8 @@ on:
   push:
     paths:
       - '.github/workflows/installer-rc5-roundtrip.yml'
+      - 'ci/installer-serial-roundtrip.py'
+      - 'ci/installer-serial-shutdown.sh'
 permissions:
   contents: read
   actions: read
@@ -52,10 +54,14 @@ jobs:
           bash -n ci/installer-guest-probe.sh
           cp ci/installer-guest-probe.sh seed/probe.sh
           cp ci/installer-loopback-proxy.py seed/relay.py
+          cp ci/installer-serial-shutdown.sh seed/shutdown.sh
+          bash -n seed/shutdown.sh
+          qa-venv/bin/python -m py_compile ci/installer-serial-roundtrip.py
           cat > seed/relay.sh <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
           exec > >(sudo tee /dev/ttyS0) 2>&1
+          sudo -n systemd-run --unit=vaio-ci-shutdown --collect /usr/bin/bash /mnt/vaioqa/shutdown.sh
           python3 -u /mnt/vaioqa/relay.py
           SH
           bash -n seed/relay.sh
@@ -63,7 +69,7 @@ jobs:
       - name: Run real guided Anaconda installation on fresh empty QCOW2
         run: |
           set -euo pipefail
-          qa-venv/bin/python ci/installer-webui-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC5.iso --seed seed.iso --evidence evidence --revision RC5
+          qa-venv/bin/python ci/installer-serial-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC5.iso --seed seed.iso --evidence evidence --revision RC5
       - name: Preserve installer stages, installed image checks and disk-only boot evidence
         if: always()
         uses: actions/upload-artifact@v6

@@ -32,3 +32,6 @@ Os novos jobs foram disparados; conclusão deve ser conferida diretamente nos li
 
 ### Primeiro resultado das repetições
 Os três benchmarks sintéticos concluíram com sucesso: 119,810 s; 119,807 s; 119,811 s de captura, cada um com saída normal, CSV analisado e resumo gerado. Renderizador llvmpipe/Xvfb, sem medir FPS físico. A matriz de boot e as duas instalações repetidas ainda não estavam concluídas na última consulta.
+
+### Resultados das repetições — segunda revisão
+[Relatório atualizado](../reports/2026-12-15-rc6-repeat-qualification.md): 12/12 boots, 3/3 capturas sintéticas, 2 falhas antes da instalação por interferência do diálogo KDE Wallet. Novo reteste usa serviço de sessão, sem alterar ISO. Auditoria estática de drivers específicos iniciada. Login normal e hardware real permanecem pendentes.

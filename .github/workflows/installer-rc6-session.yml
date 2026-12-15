@@ -1,0 +1,123 @@
+name: RC6 repeated installed graphical session and first-run
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/installer-rc6-session.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vaio-rc6-installed-session
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        repetition: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC6-BOOT-CANDIDATE
+          path: candidate
+          run-id: 49362990396
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-rc5-webui-roundtrip-evidence
+          run-id: 49331552552
+          github-token: ${{ github.token }}
+          path: language-reference
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-rc5-webui-roundtrip-evidence
+          run-id: 49366581315
+          github-token: ${{ github.token }}
+          path: focus-reference
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-rc6-webui-roundtrip-evidence
+          run-id: 49380184917
+          github-token: ${{ github.token }}
+          path: keyboard-reference
+      - name: Prepare isolated QA harness and pinned browser
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence seed
+          echo '6bf88048f1945a53551627b6dac216c0354aa9b1d6291f7b7cc57524a2996ede  candidate/VAIO-Fedora45-KDE-RC6.iso' | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools python3-venv
+          if [[ -c /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
+          # Only on disposable hosted runner: supermin needs a readable kernel.
+          kernel="/boot/vmlinuz-$(uname -r)"
+          if [[ -f "$kernel" ]]; then sudo chmod a+r "$kernel"; fi
+          ls -l /boot/vmlinuz* | tee evidence/host-kernels.txt
+          export LIBGUESTFS_BACKEND=direct LIBGUESTFS_DEBUG=1 LIBGUESTFS_TRACE=1
+          timeout 240 libguestfs-test-tool > evidence/guestfs-preflight.log 2>&1
+          grep -F "===== TEST FINISHED OK =====" evidence/guestfs-preflight.log
+          # Test actual filesystem inspection before spending time installing.
+          truncate -s 256M "$RUNNER_TEMP/vaio-audit-test.raw"
+          guestfish -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : part-disk /dev/sda mbr : mkfs ext4 /dev/sda1 : mount /dev/sda1 / : write /probe VAIO_AUDIT_OK
+          guestfish --ro -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : mount-ro /dev/sda1 / : cat /probe | grep -F VAIO_AUDIT_OK
+          rm "$RUNNER_TEMP/vaio-audit-test.raw"
+          python3 -m venv qa-venv
+          qa-venv/bin/pip install playwright==1.51.0
+          qa-venv/bin/python -m playwright install --with-deps chromium
+          qa-venv/bin/python -m py_compile ci/installer-webui-roundtrip.py ci/installer-webui-drive.py ci/installer-loopback-proxy.py
+          bash -n ci/installer-guest-probe.sh
+          cp ci/installer-guest-probe.sh seed/probe-base.sh
+          cp ci/installer-loopback-proxy.py seed/relay.py
+          cp ci/installer-serial-shutdown.sh seed/shutdown.sh
+          bash -n seed/shutdown.sh
+          qa-venv/bin/python -m py_compile ci/installer-serial-roundtrip.py
+          cat > seed/probe.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec >/dev/ttyS0 2>&1
+          [[ $EUID == 0 && $(cat /sys/class/dmi/id/product_name) == VAIO-INSTALL-CI ]]
+          [[ $(findmnt -n -o FSTYPE /) == overlay ]]
+          bash /mnt/vaioqa/probe-base.sh
+          # Start root shutdown control and unprivileged relay before opening Anaconda.
+          # Both run only in the disposable CI Live session.
+          [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]
+          echo VAIO_STARTING_SERIAL_SERVICE
+          if ! systemctl is-active --quiet vaio-ci-shutdown.service; then
+            systemd-run --unit=vaio-ci-shutdown --collect /usr/bin/bash /mnt/vaioqa/shutdown.sh
+          fi
+          if ! systemctl is-active --quiet vaio-ci-relay.service; then
+            systemd-run --unit=vaio-ci-relay --collect --uid="$SUDO_USER" --property=StandardOutput=append:/dev/ttyS0 --property=StandardError=inherit /usr/bin/bash /mnt/vaioqa/relay.sh
+          fi
+          SH
+          cat > seed/relay.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          for i in $(seq 1 180); do
+            if [[ -f /run/anaconda/backend_ready ]]; then
+              exec python3 -u /mnt/vaioqa/relay.py
+            fi
+            sleep 1
+          done
+          echo VAIO_RELAY_BACKEND_TIMEOUT
+          exit 1
+          SH
+          bash -n seed/probe.sh seed/relay.sh
+          xorriso -as mkisofs -V VAIOQA -o seed.iso seed
+      - name: Run real guided Anaconda installation on fresh empty QCOW2
+        run: |
+          set -euo pipefail
+          qa-venv/bin/python ci/installer-rc6-session-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC6.iso --seed seed.iso --evidence evidence --revision RC6 --language-reference language-reference/07-first-run-next.ppm --focus-reference focus-reference/09-first-run-tab-2.ppm --keyboard-reference keyboard-reference/10-after-language-next.ppm
+      - name: Preserve installer stages, installed image checks and disk-only boot evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-rc6-installed-session-evidence-${{ matrix.repetition }}
+          path: evidence/
+          retention-days: 14

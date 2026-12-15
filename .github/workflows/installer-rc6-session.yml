@@ -76,8 +76,12 @@ jobs:
           cp ci/installer-guest-probe.sh seed/probe-base.sh
           cp ci/installer-loopback-proxy.py seed/relay.py
           cp ci/installer-serial-shutdown.sh seed/shutdown.sh
+          # Marker exists only inside the disposable Live guest, after ping receipt.
+          sed -i '/^echo VAIO_CI_SERIAL_PING_ACK$/i touch /run/vaio-ci-ping-ok' seed/shutdown.sh
+          cp ci/installer-session-launch.sh seed/launch.sh
+          bash -n seed/launch.sh
           bash -n seed/shutdown.sh
-          qa-venv/bin/python -m py_compile ci/installer-serial-roundtrip.py
+          qa-venv/bin/python -m py_compile ci/installer-rc6-session-roundtrip.py ci/installed-session-fixture.py
           cat > seed/probe.sh <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
@@ -95,11 +99,12 @@ jobs:
           if ! systemctl is-active --quiet vaio-ci-relay.service; then
             systemd-run --unit=vaio-ci-relay --collect --uid="$SUDO_USER" --property=StandardOutput=append:/dev/ttyS0 --property=StandardError=inherit /usr/bin/bash /mnt/vaioqa/relay.sh
           fi
+          systemd-run --unit=vaio-ci-launch --collect /usr/bin/bash /mnt/vaioqa/launch.sh "$SUDO_USER"
           SH
           cat > seed/relay.sh <<'SH'
           #!/usr/bin/env bash
           set -euo pipefail
-          for i in $(seq 1 180); do
+          for i in $(seq 1 360); do
             if [[ -f /run/anaconda/backend_ready ]]; then
               exec python3 -u /mnt/vaioqa/relay.py
             fi

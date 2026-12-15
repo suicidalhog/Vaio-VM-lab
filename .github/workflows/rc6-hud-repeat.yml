@@ -1,0 +1,42 @@
+name: VAIO RC6 actual launcher and MangoHud integration
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rc6-hud-repeat.yml'
+      - 'ci/rc6-hud-repeat.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        repetition: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-mangohud-x86_64-rpm-software-qualified
+          run-id: 49131989712
+          github-token: ${{ github.token }}
+          path: packages
+      - name: Verify exact qualified inputs and run real launcher
+        run: |
+          set -euo pipefail
+          bash -n ci/rc6-hud-repeat.sh
+          # The RC6 prepare scripts verify the pinned RC2 payload themselves.
+          mkdir evidence
+          docker run --rm --cpus=4 --memory=6g -v "$PWD:/src:ro" -v "$PWD/packages:/pkg:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 bash /src/ci/rc6-hud-repeat.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-rc6-hud-repeat-evidence-${{ matrix.repetition }}
+          path: evidence/
+          retention-days: 14

@@ -1,0 +1,74 @@
+name: RC6 exact ISO VAIO hardware alias audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rc6-hardware-alias.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC6-BOOT-CANDIDATE
+          run-id: 49362990396
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Read actual kernel module aliases from immutable ISO
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence
+          iso=candidate/VAIO-Fedora45-KDE-RC6.iso
+          echo "6bf88048f1945a53551627b6dac216c0354aa9b1d6291f7b7cc57524a2996ede  $iso" | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y xorriso squashfs-tools libguestfs-tools
+          xorriso -indev "$iso" -find / -type f -exec echo -- > evidence/iso-paths.txt 2> evidence/xorriso.log
+          python3 - <<'PY'
+          import shlex
+          from pathlib import Path
+          paths=[x for line in Path("evidence/iso-paths.txt").read_text().splitlines() for x in shlex.split(line) if x.startswith("/")]
+          matches=[p for p in paths if Path(p).name.lower() in {"squashfs.img","rootfs.squashfs","rootfs.sfs","rootfs.img","squashfs","live.squashfs"} or p.lower().endswith(".squashfs")]
+          assert len(matches)==1,matches
+          Path("evidence/live-image-path.txt").write_text(matches[0])
+          PY
+          xorriso -osirrox on -indev "$iso" -extract "$(cat evidence/live-image-path.txt)" "$RUNNER_TEMP/live-fs.img"
+          img="$RUNNER_TEMP/live-fs.img"
+          if unsquashfs -s "$img" > evidence/squashfs-info.txt 2>&1; then
+            unsquashfs -l "$img" > "$RUNNER_TEMP/squash-list.txt"
+            alias_path=$(grep -E '^squashfs-root/(usr/)?lib/modules/[^/]+/modules.alias$' "$RUNNER_TEMP/squash-list.txt" | head -1 || true)
+            if [[ -n "$alias_path" ]]; then
+              alias_path=${alias_path#squashfs-root/}
+              unsquashfs -cat "$img" "$alias_path" > evidence/modules.alias
+              unsquashfs -cat "$img" "${alias_path%/*}/modules.builtin.modinfo" > evidence/modules.builtin.modinfo
+            else
+              inner=$(grep -E '^squashfs-root/(LiveOS/)?rootfs.img$' "$RUNNER_TEMP/squash-list.txt" | head -1 || true)
+              test -n "$inner"
+              unsquashfs -cat "$img" "${inner#squashfs-root/}" > "$RUNNER_TEMP/inner-root.img"
+              img="$RUNNER_TEMP/inner-root.img"
+            fi
+          fi
+          if [[ ! -s evidence/modules.alias ]]; then
+            kernel="/boot/vmlinuz-$(uname -r)"
+            if [[ -f "$kernel" ]]; then sudo chmod a+r "$kernel"; fi
+            export LIBGUESTFS_BACKEND=direct
+            guestfish --ro -a "$img" run : mount-ro /dev/sda / : ls /usr/lib/modules > evidence/kernel-versions.txt
+            version=$(head -1 evidence/kernel-versions.txt)
+            [[ "$version" =~ ^[a-zA-Z0-9_.+-]+$ ]]
+            guestfish --ro -a "$img" run : mount-ro /dev/sda / : download "/usr/lib/modules/$version/modules.alias" evidence/modules.alias
+            guestfish --ro -a "$img" run : mount-ro /dev/sda / : download "/usr/lib/modules/$version/modules.builtin.modinfo" evidence/modules.builtin.modinfo
+          fi
+          python3 ci/vaio-hardware-alias-audit.py evidence/modules.alias --builtin evidence/modules.builtin.modinfo --output evidence/result.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: vaio-rc6-hardware-alias-evidence
+          path: evidence/
+          retention-days: 14

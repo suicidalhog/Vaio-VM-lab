@@ -108,3 +108,7 @@ Critério antes de pedir teste físico: RC3 nativa e Secure Boot aprovados; inst
 ## RC6 — boot aprovado, instalação em validação
 
 [Relatório](reports/2026-12-14-rc6-boot-first-run.md). [ISO RC6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362990396/artifacts/16796593578) passou UEFI nativo (44 s), Secure Boot e dez abas. [Instalação RC6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49380184917) exige handshake serial, 41 arquivos e reconhecimento visual do foco Next antes de avançar idioma. RC5 instalada auditada, mas shutdown ainda não limpo. Login e entrega física permanecem pendentes.
+
+## RC6 — candidata para teste físico (15/12/2026)
+
+[Guia de entrega atualizado](docs/RC6-PHYSICAL-HANDOFF.md). [ISO](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49362990396/artifacts/16796593578) congelada, [roundtrip RC6 aprovado](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49380184917): instalação, handshake, desligamento normal, 41 hashes, boot pelo disco e captura da seleção de teclado. Login e hardware físico ainda não verificados. Esta é uma candidata para Live; instalação no disco principal só após backup/recuperação e Live aprovados.

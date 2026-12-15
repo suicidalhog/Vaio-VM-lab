@@ -92,8 +92,12 @@ def main():
                 ctl.connect(str(control))
                 ctl.sendall(b"VAIO_CI_PING\n")
                 if not wait_marker("VAIO_CI_SERIAL_PING_ACK",45):raise RuntimeError("Serial roundtrip handshake failed before installation")
-                launch("liveinst")
-                if not wait_marker("VAIO_INSTALLER_DISCOVERY_PASS",150):
+                # The guarded seed service launches liveinst after the serial ping.
+                # No keyboard input during installer startup.
+                if not wait_marker("VAIO_CI_INSTALLER_LAUNCH_REQUESTED",75):
+                    screen("04-launch-not-requested")
+                    raise RuntimeError("Session service did not request installer launch")
+                if not wait_marker("VAIO_CI_INSTALLER_LAUNCH_BACKEND_READY",250):
                     screen("04-backend-failed")
                     raise RuntimeError("Backend readiness not observed")
                 screen("04-installer")

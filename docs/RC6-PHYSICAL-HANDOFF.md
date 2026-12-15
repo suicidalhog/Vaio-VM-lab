@@ -35,3 +35,6 @@ Os três benchmarks sintéticos concluíram com sucesso: 119,810 s; 119,807 s; 1
 
 ### Resultados das repetições — segunda revisão
 [Relatório atualizado](../reports/2026-12-15-rc6-repeat-qualification.md): 12/12 boots, 3/3 capturas sintéticas, 2 falhas antes da instalação por interferência do diálogo KDE Wallet. Novo reteste usa serviço de sessão, sem alterar ISO. Auditoria estática de drivers específicos iniciada. Login normal e hardware real permanecem pendentes.
+
+### Terceira revisão — instalações e drivers
+[Relatório](../reports/2026-12-15-rc6-driver-install-retest.md): duas novas instalações completas, desligamentos normais e 41 hashes em ambas; assistente chegou ao tema claro/escuro. Cinco aliases de drivers presentes no kernel exato. Os dois jobs completos falharam na sessão autologin de teste, não no Anaconda. [Reteste](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49586338271) permite reboot de relabeling e usa marcador OOBE apenas em cópia descartável; login normal ainda não verificado. ISO preservada.

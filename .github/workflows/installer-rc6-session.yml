@@ -13,7 +13,7 @@ concurrency:
 jobs:
   install:
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 95
     strategy:
       fail-fast: false
       max-parallel: 2
@@ -47,6 +47,12 @@ jobs:
           run-id: 49380184917
           github-token: ${{ github.token }}
           path: keyboard-reference
+      - uses: actions/download-artifact@v5
+        with:
+          name: vaio-rc6-installed-session-evidence-1
+          run-id: 49563950896
+          github-token: ${{ github.token }}
+          path: theme-reference
       - name: Prepare isolated QA harness and pinned browser
         run: |
           set -euo pipefail
@@ -118,7 +124,7 @@ jobs:
       - name: Run real guided Anaconda installation on fresh empty QCOW2
         run: |
           set -euo pipefail
-          qa-venv/bin/python ci/installer-rc6-session-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC6.iso --seed seed.iso --evidence evidence --revision RC6 --language-reference language-reference/07-first-run-next.ppm --focus-reference focus-reference/09-first-run-tab-2.ppm --keyboard-reference keyboard-reference/10-after-language-next.ppm
+          qa-venv/bin/python ci/installer-rc6-session-roundtrip.py --iso candidate/VAIO-Fedora45-KDE-RC6.iso --seed seed.iso --evidence evidence --revision RC6 --language-reference language-reference/07-first-run-next.ppm --focus-reference focus-reference/09-first-run-tab-2.ppm --keyboard-reference keyboard-reference/10-after-language-next.ppm --theme-reference theme-reference/11-after-keyboard-next.ppm
       - name: Preserve installer stages, installed image checks and disk-only boot evidence
         if: always()
         uses: actions/upload-artifact@v6

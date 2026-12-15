@@ -20,3 +20,12 @@ Perfil Balanced/original, carregador conectado, sem RyzenAdj/overclock/undervolt
 
 ## Entrega de evidências
 Use a aba Recursos para diagnóstico e Resource Lab. Salve relatórios em unidade externa no Live e revise antes de compartilhar. Não envie CPU-Z integral, credenciais, números de série, tokens ou registros clínicos. Não há garantia de zero erros físicos. A ISO não foi alterada nesta etapa; o teste físico é o próximo marco.
+
+## Homologação ampliada — repetições (15/12/2026)
+A ISO original permanece congelada. Novos trabalhos executados em GitHub-hosted runners, sem acesso ao notebook físico.
+- [12 boots independentes](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49538179502): 3 repetições de cada combinação (2 vCPU/4 GiB ou 4 vCPU/6 GiB; UEFI ou Secure Boot), sempre SHA256 exato, 10 abas, firmware isolado e sem disco físico.
+- [2 instalações independentes e até 4 sessões gráficas de teste](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49538611393): cada instalação usa QCOW2 descartável, auditoria e desligamento normal. Uma camada overlay separada recebe uma conta de QA/autologin e testa sessão Wayland, 10 abas, diagnóstico local/cloud, duas inicializações e persistência. Essa configuração existe somente na cópia de teste, não na ISO. Não equivale a autenticação por senha nem à criação de usuário no assistente original. O disco original também é iniciado sem mídia, com reconhecimento conservador da tela de teclado antes de tentar navegar. Login normal permanece gate físico/automação futura até evidência real.
+- [3 benchmarks sintéticos RC6](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/49538271782): reconstrução do kit RC6, Vulkan llvmpipe, launcher sem HUD, backport x86_64 qualificado e captura de 120 s com CSV, saída e parser. Não é benchmark de PoE 1/2 ou da Vega 8; não instala backport na ISO.
+- Hardware físico: testar Live e instalado, duas reinicializações, Wi-Fi/Bluetooth, vídeo, áudio, teclado, touchpad, suspensão/retorno, bateria, AMD Vulkan, estabilidade térmica. Não declarar compatibilidade com o notebook por inferência da VM.
+- Jogos físicos: três sessões de 120 s por perfil, cena/versão comparáveis, primeiro baseline; registrar CPU/RAM/GPU/temperatura, FPS renderizados e frametime quando HUD qualificado; remoto separado, registrar latência/perdas. Não executar ajustes de potência antes de baseline.
+Os novos jobs foram disparados; conclusão deve ser conferida diretamente nos links. Não há garantia de zero erros.

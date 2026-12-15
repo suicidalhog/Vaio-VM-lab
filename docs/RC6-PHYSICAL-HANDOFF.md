@@ -29,3 +29,6 @@ A ISO original permanece congelada. Novos trabalhos executados em GitHub-hosted 
 - Hardware físico: testar Live e instalado, duas reinicializações, Wi-Fi/Bluetooth, vídeo, áudio, teclado, touchpad, suspensão/retorno, bateria, AMD Vulkan, estabilidade térmica. Não declarar compatibilidade com o notebook por inferência da VM.
 - Jogos físicos: três sessões de 120 s por perfil, cena/versão comparáveis, primeiro baseline; registrar CPU/RAM/GPU/temperatura, FPS renderizados e frametime quando HUD qualificado; remoto separado, registrar latência/perdas. Não executar ajustes de potência antes de baseline.
 Os novos jobs foram disparados; conclusão deve ser conferida diretamente nos links. Não há garantia de zero erros.
+
+### Primeiro resultado das repetições
+Os três benchmarks sintéticos concluíram com sucesso: 119,810 s; 119,807 s; 119,811 s de captura, cada um com saída normal, CSV analisado e resumo gerado. Renderizador llvmpipe/Xvfb, sem medir FPS físico. A matriz de boot e as duas instalações repetidas ainda não estavam concluídas na última consulta.

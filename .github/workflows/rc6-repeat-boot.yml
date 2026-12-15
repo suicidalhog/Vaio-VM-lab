@@ -1,0 +1,53 @@
+name: RC6 repeated native boot and resource compatibility
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rc6-repeat-boot.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        profile: [low, standard]
+        secure: [native, secure]
+        repetition: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC6-BOOT-CANDIDATE
+          run-id: 49362990396
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify exact image, boot in independent VM
+        env:
+          PROFILE: ${{ matrix.profile }}
+          SECURE: ${{ matrix.secure }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence
+          echo '6bf88048f1945a53551627b6dac216c0354aa9b1d6291f7b7cc57524a2996ede  candidate/VAIO-Fedora45-KDE-RC6.iso' | sha256sum -c -
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf
+          args=(--ram 6144 --vcpus 4)
+          if [[ "$PROFILE" == low ]]; then args=(--ram 4096 --vcpus 2); fi
+          if [[ "$SECURE" == secure ]]; then args+=(--firmware /usr/share/OVMF/OVMF_CODE_4M.ms.fd --vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd --secure); fi
+          sudo python3 ci/qemu-repeat-probe.py --iso candidate/VAIO-Fedora45-KDE-RC6.iso --evidence evidence --timeout 600 "${args[@]}"
+          grep -F 'GUI smoke OK: 10 abas' evidence/serial.txt
+          if [[ "$SECURE" == secure ]]; then python3 ci/verify-secure-evidence.py evidence; fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: boot-${{ matrix.profile }}-${{ matrix.secure }}-${{ matrix.repetition }}
+          path: evidence/
+          retention-days: 14

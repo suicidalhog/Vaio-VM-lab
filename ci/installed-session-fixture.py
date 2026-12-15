@@ -51,6 +51,9 @@ exec >/dev/ttyS0 2>&1
 [[ $EUID == 0 && $(cat /sys/class/dmi/id/product_name) == VAIO-INSTALL-CI ]]
 [[ $(systemd-detect-virt) == kvm || $(systemd-detect-virt) == qemu ]]
 [[ $(findmnt -n -o FSTYPE /) != overlay && $(findmnt -n -o FSTYPE /) != squashfs ]]
+echo VAIO_QA_OBSERVER_STARTED
+getenforce
+systemctl is-active display-manager.service || true
 uid=$(id -u vaioqa)
 [[ $uid -ge 1000 ]]
 for i in $(seq 1 150); do
@@ -73,6 +76,9 @@ for i in $(seq 1 150); do
   sleep 2
 done
 echo VAIO_QA_GRAPHICAL_SESSION_TIMEOUT
+loginctl list-sessions --no-legend || true
+systemctl status display-manager.service --no-pager -n 15 || true
+journalctl -b -u plasmalogin.service --no-pager -n 40 || true
 exit 1
 '''
 UNIT="""[Unit]
@@ -109,7 +115,7 @@ def run(disk,vars_file,bootcmd,evidence):
         pw=t/"password";pw.write_text(secrets.token_urlsafe(32));pw.chmod(0o600)
         # Only the temporary overlay receives an ordinary account and autologin.
         # Use the existing Plasma Login Manager, never disable security in the ISO.
-        config=r"""set -eu; test -f /usr/share/wayland-sessions/plasma.desktop; test -f /usr/lib/systemd/system/plasmalogin.service; ! id vaioqa 2>/dev/null; useradd -m -s /bin/bash vaioqa; mkdir -p /home/vaioqa/.config/autostart /usr/local/libexec /etc/plasmalogin.conf.d; printf '[Autologin]\nUser=vaioqa\nSession=plasma.desktop\nRelogin=false\n' > /etc/plasmalogin.conf; """
+        config=r"""set -eu; test -f /usr/share/wayland-sessions/plasma.desktop; test -f /usr/lib/systemd/system/plasmalogin.service; ! id vaioqa 2>/dev/null; useradd -m -s /bin/bash vaioqa; mkdir -p /home/vaioqa/.config/autostart /usr/local/libexec /etc/plasmalogin.conf.d; touch /etc/plasma-setup-done; printf '[Autologin]\nUser=vaioqa\nSession=plasma.desktop\nRelogin=false\n' > /etc/plasmalogin.conf.d/99-vaioqa.conf; """
         args=["virt-customize","-a",str(clone),"--no-network","--run-command",config,
             "--password","vaioqa:file:"+str(pw),
             "--upload",str(t/"user.sh")+":/usr/local/libexec/vaioqa-user.sh",
@@ -122,6 +128,9 @@ def run(disk,vars_file,bootcmd,evidence):
         finally:pw.unlink(missing_ok=True)
         base=[]
         for a in bootcmd:
+            # virt-customize may schedule SELinux relabel and a reboot. Permit
+            # internal reboots within bounded timeout, require actual poweroff marker.
+            if a=="-no-reboot":continue
             if a.startswith("unix:") and "qmp.sock" in a:a="unix:"+str(qpath)+",server=on,wait=off"
             a=a.replace(str(disk),str(clone)).replace(str(vars_file),str(nvram))
             base.append(a)
@@ -131,12 +140,16 @@ def run(disk,vars_file,bootcmd,evidence):
             cmd=["file:"+str(serial) if a.startswith("file:") and a.endswith("installed-serial.txt") else a for a in base]
             with (out/f"boot-{n}.qemu.log").open("wb") as log:
                 p=subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT)
-                captured=False;deadline=time.monotonic()+420
+                captured=False;deadline=time.monotonic()+720;last_screen=0
                 try:
                     while p.poll() is None and time.monotonic()<deadline:
                         s=serial.read_text(errors="replace") if serial.exists() else ""
                         if not captured and f"VAIO_QA_GRAPHICAL_SESSION={n}" in s and qpath.exists():
                             probe.qmp(qpath,[("screendump",{"filename":str(out/f"desktop-{n}.ppm")})]);captured=True
+                        if not captured and time.monotonic()-last_screen>=20 and qpath.exists():
+                            try:probe.qmp(qpath,[("screendump",{"filename":str(out/f"boot-{n}-progress.ppm")})])
+                            except (OSError,RuntimeError,ValueError):pass
+                            last_screen=time.monotonic()
                         time.sleep(1)
                     lines=serial.read_text(errors="replace").replace("\r","").splitlines() if serial.exists() else []
                     ok=p.poll()==0 and captured and all(x in lines for x in (f"VAIO_QA_GRAPHICAL_SESSION={n}",f"VAIO_QA_SESSION_POWEROFF={n}"))
@@ -152,6 +165,6 @@ def run(disk,vars_file,bootcmd,evidence):
             for file in (f"session-{n}.log",f"local-{n}.json",f"cloud-{n}.json"):
                 with (out/file).open("w") as log:
                     subprocess.run(["virt-cat","-a",str(clone),"/home/vaioqa/vaioqa-evidence/"+file],stdout=log,stderr=subprocess.DEVNULL,timeout=180,check=False)
-        result={"fixture_only":True,"autologin":True,"normal_password_login_verified":False,"oobe_user_creation_verified":False,"boots":verdict,"passed":len(verdict)==2 and all(v["real_plasma_wayland_session"] for v in verdict)}
+        result={"fixture_only":True,"autologin":True,"plasma_setup_done_seeded":True,"normal_password_login_verified":False,"oobe_user_creation_verified":False,"boots":verdict,"passed":len(verdict)==2 and all(v["real_plasma_wayland_session"] for v in verdict)}
         (out/"result.json").write_text(json.dumps(result,indent=2))
         return result["passed"]

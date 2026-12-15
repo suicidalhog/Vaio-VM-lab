@@ -116,7 +116,7 @@ def run(disk,vars_file,bootcmd,evidence):
             "--upload",str(t/"observer.sh")+":/usr/local/libexec/vaioqa-observer.sh",
             "--upload",str(t/"observer.service")+":/etc/systemd/system/vaioqa-observer.service",
             "--upload",str(t/"probe.desktop")+":/home/vaioqa/.config/autostart/vaioqa-probe.desktop",
-            "--run-command","chmod 0755 /usr/local/libexec/vaioqa-{user,observer}.sh; chown -R vaioqa:vaioqa /home/vaioqa/.config; systemctl enable vaioqa-observer.service"]
+            "--run-command","set -eu; chmod 0755 /usr/local/libexec/vaioqa-user.sh /usr/local/libexec/vaioqa-observer.sh; chown -R vaioqa:vaioqa /home/vaioqa/.config; systemctl enable vaioqa-observer.service"]
         try:
             with (out/"customize.log").open("w") as log:subprocess.run(args,check=True,timeout=480,stdout=log,stderr=subprocess.STDOUT)
         finally:pw.unlink(missing_ok=True)

@@ -16,6 +16,7 @@ def main():
     p.add_argument("--language-reference",type=P)
     p.add_argument("--focus-reference",type=P)
     p.add_argument("--keyboard-reference",required=True,type=P)
+    p.add_argument("--theme-reference",required=True,type=P)
     a=p.parse_args()
     iso=a.iso.resolve(strict=True);seed=a.seed.resolve(strict=True)
     assert iso.is_file() and seed.is_file() and iso!=seed
@@ -229,6 +230,18 @@ def main():
                                 q("input-send-event",{"events":[{"type":"btn","data":{"button":"left","down":False}}]})
                                 time.sleep(8);screen("11-after-keyboard-next")
                                 result["keyboard_navigation_attempted"]=True
+                                # Both earlier RC6 runs produced byte-identical theme screens.
+                                theme=a.theme_reference.read_bytes()
+                                expected="58a86f1615c7385dab7d1cf466ee2de8e838139b73fea7076080eb15e0ba8a73"
+                                assert hashlib.sha256(theme).hexdigest()==expected
+                                actual=(e/"11-after-keyboard-next.ppm").read_bytes()
+                                matched=hashlib.sha256(actual).hexdigest()==expected
+                                result["theme_screen_verified"]=matched
+                                if matched:
+                                    # The focused Next button is verified; leave default theme.
+                                    keys("ret");time.sleep(8);screen("12-after-theme-next")
+                                    result["theme_navigation_attempted"]=True
+                                else:result["theme_navigation_attempted"]=False
                         else:result["language_navigation_attempted"]=False
                     else:
                         keys("tab");time.sleep(1);screen("10-first-run-tab-3")

@@ -7,7 +7,10 @@ P=pathlib.Path
 spec=importlib.util.spec_from_file_location("probe",P(__file__).with_name("qemu-probe.py"))
 probe=importlib.util.module_from_spec(spec);spec.loader.exec_module(probe)
 
-def main():
+def main(installed_probe=None):
+    """Allow a stricter, isolated installed-system test to reuse the RC6 installer."""
+    if not __debug__:
+        raise RuntimeError("Installer safety checks require assertions")
     p=argparse.ArgumentParser()
     p.add_argument("--iso",required=True,type=P)
     p.add_argument("--seed",required=True,type=P)
@@ -15,8 +18,8 @@ def main():
     p.add_argument("--revision",choices=["RC4","RC5","RC6"],default="RC4")
     p.add_argument("--language-reference",type=P)
     p.add_argument("--focus-reference",type=P)
-    p.add_argument("--keyboard-reference",required=True,type=P)
-    p.add_argument("--theme-reference",required=True,type=P)
+    p.add_argument("--keyboard-reference",required=installed_probe is None,type=P)
+    p.add_argument("--theme-reference",required=installed_probe is None,type=P)
     a=p.parse_args()
     iso=a.iso.resolve(strict=True);seed=a.seed.resolve(strict=True)
     assert iso.is_file() and seed.is_file() and iso!=seed
@@ -165,6 +168,12 @@ def main():
         bootcmd+=["-boot","c","-nic","none","-device","qemu-xhci","-device","usb-tablet"]
         assert not any("media=cdrom" in x or str(iso) in x or str(seed) in x for x in bootcmd)
         (e/"disk-only-command.json").write_text(json.dumps(bootcmd,indent=2))
+        if installed_probe is not None:
+            if (a.revision != "RC6" or not all(result[key] for key in (
+                    "disk_preflight","serial_handshake_verified","installer_review",
+                    "installation_performed","guest_shutdown_verified","installed_disk_verified"))):
+                raise RuntimeError("Cannot start installed probe without clean RC6 installation")
+            return installed_probe(disk,vars,bootcmd,e,result)
         fs=importlib.util.spec_from_file_location("fixture",P(__file__).with_name("installed-session-fixture.py"))
         fixture=importlib.util.module_from_spec(fs);fs.loader.exec_module(fixture)
         try:

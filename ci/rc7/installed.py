@@ -1,0 +1,177 @@
+"""A single interactive sign-in for each boot of a private QEMU clone.
+No remote access. No credentials, guest filesystem or raw logs in artifacts.
+"""
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import secrets
+import shutil
+import string
+import subprocess
+import tempfile
+import time
+
+P = pathlib.Path
+HERE = P(__file__).resolve().parent
+
+
+def load(filename):
+    spec = importlib.util.spec_from_file_location("lab", HERE.parent / filename)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+runner = load("installer-rc6-session-roundtrip.py")
+session = load("installed-session-fixture.py")
+
+
+def clone_command(original, disk, nvram, work):
+    if (not disk.is_file() or disk.name != "target.qcow2" or disk.is_symlink()
+            or not disk.parent.name.startswith("vaio-install-ci-")
+            or nvram != disk.with_name("vars.fd") or not nvram.is_file()
+            or nvram.is_symlink() or work.parent != disk.parent):
+        raise ValueError("Fresh lab disk and private EFI variables required")
+    # Rebuild a fixed command rather than accepting host-provided device options.
+    if original[-6:] != ["-nic", "none", "-device", "qemu-xhci", "-device", "usb-tablet"]:
+        raise ValueError("Unexpected networking or devices")
+    return ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host",
+            "-m", "6144", "-smp", "4", "-vga", "virtio", "-display", "none",
+            "-nic", "none", "-monitor", "none", "-serial", "file:"+str(work/"guest.txt"),
+            "-qmp", "unix:"+str(work/"qmp.sock")+",server=on,wait=off",
+            "-smbios", "type=1,manufacturer=VAIO-CI,product=VAIO-INSTALL-CI",
+            "-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
+            "-drive", "if=pflash,format=raw,file="+str(work/"vars.fd"),
+            "-drive", "file="+str(work/"qa.qcow2")+",format=qcow2,if=virtio", "-boot", "c"]
+
+
+def provision(work, disk, nvram, password):
+    image = work/"qa.qcow2"
+    cmd = ["qemu-img", "create", "-f", "qcow2", "-F", "qcow2", "-b", str(disk), str(image)]
+    subprocess.run(cmd, check=True)
+    shutil.copyfile(nvram, work/"vars.fd")
+    files = {"user.sh": (session.USER_SCRIPT, "/usr/local/libexec/vaioqa-user.sh"),
+             "observer.sh": ((HERE/"observer.sh").read_text(), "/usr/local/libexec/vaioqa-observer.sh"),
+             "observer.service": (session.UNIT.replace("360","480"), "/etc/systemd/system/vaioqa-observer.service"),
+             "desktop": (session.DESKTOP, "/home/vaioqa/.config/autostart/vaioqa-probe.desktop")}
+    # User creation is a prerequisite of this test, not evidence of OOBE.
+    setup = """set -eu
+    test -f /usr/lib/systemd/system/plasmalogin.service
+    if id vaioqa >/dev/null 2>&1; then exit 1; fi
+    useradd -m -c 'VAIO QA' -s /bin/bash vaioqa
+    mkdir -p /home/vaioqa/.config/autostart /usr/local/libexec
+    touch /etc/plasma-setup-done
+    """
+    pwd = work/"one-time"
+    pwd.write_text(password)
+    pwd.chmod(0o600)
+    args = ["virt-customize", "-a", str(image), "--no-network", "--run-command", setup,
+            "--password", "vaioqa:file:"+str(pwd)]
+    for name, (data, path) in files.items():
+        (work/name).write_text(data)
+        args.extend(["--upload", str(work/name)+":"+path])
+    args.extend(["--run-command", """set -eu
+        chmod 0755 /usr/local/libexec/vaioqa-user.sh /usr/local/libexec/vaioqa-observer.sh
+        chown -R vaioqa:vaioqa /home/vaioqa/.config
+        systemctl enable vaioqa-observer.service"""])
+    try:
+        subprocess.run(args, check=True, timeout=480, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    finally:
+        pwd.unlink(missing_ok=True)
+
+
+def evidence(log):
+    # No raw logs, key events, account databases or post-login screen captures.
+    return dict(re.findall(r"^RC7:([A-Z_]+)=([A-Za-z0-9_-]{1,64})$", log.replace("\r",""), re.M))
+
+
+def verdict(data, n, previous):
+    checks = {"SELINUX":"Enforcing", "FIREWALL":"active", "KIT":"ok",
+              "GREETER":"present", "READY":"yes", "DESKTOP":str(n), "OFF":str(n)}
+    return (all(data.get(k) == v for k, v in checks.items())
+            and data.get("SERVICE") in ("plasmalogin", "plasmalogin-password")
+            and data.get("ROOT_STATUS") in ("L", "LK")
+            and data.get("USER_STATUS") in ("P", "PS")
+            and re.fullmatch("[0-9a-f-]{36}", data.get("BOOT","")) is not None
+            and previous != data["BOOT"] and "ERROR_LINE" not in data)
+
+
+def login(work, cmd, password, n, prev, output):
+    socket = work/"qmp.sock"
+    serial = work/"guest.txt"
+    screen = work/"before.ppm"
+    for path in (serial, socket, screen):
+        path.unlink(missing_ok=True)
+    def signals():
+        return evidence(serial.read_text(errors="ignore")) if serial.exists() else {}
+    process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sent = False
+    try:
+        deadline = time.monotonic()+570
+        while process.poll() is None and time.monotonic()<deadline:
+            values = signals()
+            if "ERROR_LINE" in values or "TIMEOUT" in values or values.get("GREETER") == "missing":
+                break
+            if not sent and values.get("READY") == "yes":
+                time.sleep(10)
+                runner.probe.qmp(socket, [("screendump", {"filename": str(screen)})])
+                words = subprocess.check_output(["tesseract", str(screen), "stdout", "--psm","11"],
+                                                stderr=subprocess.DEVNULL, timeout=20, text=True)
+                if not re.search(r"password|vaio\s*qa", words, re.I):
+                    print("No reviewed login prompt. Stopping without typing.")
+                    break
+                if "DESKTOP" in signals():
+                    break
+                sent = True
+                # Local key events only. Never save screen content after this point.
+                for char in password+" ":
+                    data = "ret" if char==" " else char
+                    runner.probe.qmp(socket,[("send-key",{"keys":[{"type":"qcode","data":data}],"hold-time":45})])
+                    time.sleep(.13)
+            time.sleep(2)
+    finally:
+        closed = process.poll() == 0
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        values = signals()
+        row = {"boot":n, "login_submitted":sent, "clean_exit":closed, "observed":values,
+               "passed":sent and closed and verdict(values,n,prev)}
+        output.append(row)
+        print(json.dumps(row),flush=True)
+    return row["passed"]
+
+
+def installed(disk, nvram, cmd, e, result):
+    out = e/"rc7-summary.json"
+    report = {"iso":"RC6", "installation_verified":True, "autologin_configured":False,
+              "oobe_user_creation_verified":False, "precreated_test_user":True,
+              "hardware_verified":False, "boots":[], "passed":False}
+    try:
+        with tempfile.TemporaryDirectory(prefix="rc7-",dir=disk.parent) as tmp:
+            work = P(tmp)
+            boot = clone_command(cmd,disk,nvram,work)
+            password = "".join(secrets.choice(string.ascii_lowercase) for _ in range(24))
+            provision(work,disk,nvram,password)
+            prev = None
+            for n in (1,2):
+                if not login(work,boot,password,n,prev,report["boots"]):
+                    return 1
+                prev = report["boots"][-1]["observed"]["BOOT"]
+            subprocess.run(["qemu-img","check",str(work/"qa.qcow2")], check=True)
+            report["passed"] = True
+            return 0
+    finally:
+        out.write_text(json.dumps(report,indent=2)+"\n")
+
+
+if __name__ == "__main__":
+    if os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Use disposable hosted CI only")
+    raise SystemExit(runner.main(installed))

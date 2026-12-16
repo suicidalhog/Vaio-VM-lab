@@ -22,6 +22,14 @@ def require(value, message):
         raise ValueError(message)
 
 
+def unique_object(pairs):
+    result = {}
+    for name, value in pairs:
+        require(name not in result, "Chave JSON duplicada")
+        result[name] = value
+    return result
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -127,9 +135,10 @@ class Recovery:
         require(re.fullmatch("[0-9a-f]{64}", key), "Identificador inválido")
         data = read_user_file(self.store/(key+".json"), MAX_RECORD)
         require(data is not None and digest(data) == key, "Cópia ausente ou corrompida")
-        record = json.loads(data)
+        record = json.loads(data, object_pairs_hook=unique_object)
         require(isinstance(record, dict) and set(record)=={"schema", "time_ns", "files"}
-                and record["schema"] == 1 and type(record["time_ns"]) is int
+                and type(record["schema"]) is int and record["schema"] == 1
+                and type(record["time_ns"]) is int and record["time_ns"] > 0
                 and isinstance(record["files"], dict) and record["files"].keys() == self.paths.keys(),
                 "Formato ou conjunto de arquivos incompatível")
         decoded = {}
@@ -187,3 +196,4 @@ class Recovery:
                 info = "Reversão incompleta" if failures else "Gravações revertidas"
                 raise RuntimeError(f"{info}. Cópia de segurança {safety}") from cause
             return safety
+

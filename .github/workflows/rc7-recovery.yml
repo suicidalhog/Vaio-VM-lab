@@ -1,0 +1,40 @@
+name: RC7 checkpoint and maintenance regressions
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rc7/seguranca-e-recuperacao', 'main']
+    paths:
+      - 'ci/rc7/recovery.py'
+      - 'ci/rc7/maintenance.py'
+      - 'ci/rc7/test_rc7.py'
+      - '.github/workflows/rc7-recovery.yml'
+  pull_request:
+    paths:
+      - 'ci/rc7/recovery.py'
+      - 'ci/rc7/maintenance.py'
+      - 'ci/rc7/test_rc7.py'
+      - '.github/workflows/rc7-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Exercise checkpoint and audit logic without root or real DNF
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" != 0
+          mkdir -p evidence
+          python3 -m unittest discover -s ci/rc7 -p 'test_*.py' -v 2>&1 | tee evidence/rc7-unittest.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rc7-recovery-regression
+          path: evidence/rc7-unittest.log
+          if-no-files-found: error
+          retention-days: 14

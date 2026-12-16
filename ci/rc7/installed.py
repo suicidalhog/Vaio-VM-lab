@@ -37,7 +37,8 @@ def clone_command(original, disk, nvram, work):
     # Rebuild a fixed command rather than accepting host-provided device options.
     if original[-6:] != ["-nic", "none", "-device", "qemu-xhci", "-device", "usb-tablet"]:
         raise ValueError("Unexpected networking or devices")
-    return ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host",
+    accel = "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg"
+    return ["qemu-system-x86_64", "-machine", "q35,accel="+accel, "-cpu", "host" if accel == "kvm" else "max",
             "-m", "6144", "-smp", "4", "-vga", "virtio", "-display", "none",
             "-nic", "none", "-monitor", "none", "-serial", "file:"+str(work/"guest.txt"),
             "-qmp", "unix:"+str(work/"qmp.sock")+",server=on,wait=off",
@@ -109,7 +110,7 @@ def login(work, cmd, password, n, prev, output):
     process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     sent = False
     try:
-        deadline = time.monotonic()+570
+        deadline = time.monotonic()+(570 if "q35,accel=kvm" in cmd else 900)
         while process.poll() is None and time.monotonic()<deadline:
             values = signals()
             if "ERROR_LINE" in values or "TIMEOUT" in values or values.get("GREETER") == "missing":
@@ -157,6 +158,8 @@ def installed(disk, nvram, cmd, e, result):
         with tempfile.TemporaryDirectory(prefix="rc7-",dir=disk.parent) as tmp:
             work = P(tmp)
             boot = clone_command(cmd,disk,nvram,work)
+            report["acceleration"] = "kvm" if "q35,accel=kvm" in boot else "tcg"
+            print("RC7 VM acceleration:", report["acceleration"], flush=True)
             password = "".join(secrets.choice(string.ascii_lowercase) for _ in range(24))
             provision(work,disk,nvram,password)
             prev = None

@@ -8,8 +8,9 @@ RC7 remains a development branch. The existing RC6 ISO is the exact reference ca
 | KDE/VAIO user checkpoint and maintenance logic | Actions run 49837222542 | Pass: 27 regression tests |
 | Interactive login to installed RC6 on disposable QEMU clone | Actions run 49802563977 | Failed before VM launch: KVM access unavailable |
 | Same installed login with KVM/TCG fallback | Actions run 49837390302 | Failed in TCG before installation. Live disk preflight marker absent. No login attempted. |
+| Live installation and first greeter on disposable clone | [Actions run 50297713840](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/50297713840) | Installation, clean shutdown and disk audit passed. The interactive login test failed before any password was submitted. |
 
-The follow-up checks the runner's device ACL again immediately before QEMU and allows more time for the Live desktop in software emulation. Only the two pre-installation desktop frames are eligible for upload alongside the JSON summaries. No login frame or password is collected as an artifact. Check the new run separately before changing the verdict.
+On 18 December the Live installer used KVM. The private clone started in TCG and reported SELinux enforcing, active firewalld, locked root, password set for the ordinary QA user, verified kit files and a greeter session. The screen reader did not identify the expected login prompt. The harness stopped without typing. Neither a successful authenticated desktop session nor a restart after login has been demonstrated. Only pre-installation desktop frames and JSON summaries were uploaded. No login frame or password was collected as an artifact.
 
 The regression tests exercise empty/missing configs, cancellation, symlinks, hard links, FIFO, oversized/corrupt checkpoints, ambiguous JSON, concurrent modification, lock contention, partial restore rollback, preservation of independent edits, payload integrity, DNF exit codes and blocking upgrades without the required audit/backup. They do not run sudo or DNF.
 

@@ -41,10 +41,13 @@ def main(installed_probe=None):
              "-boot","once=d","-netdev","user,id=qa,restrict=on,hostfwd=tcp:127.0.0.1:18780-10.0.2.15:18080","-device","virtio-net-pci,netdev=qa",
              "-chardev","socket,id=vaioctl,path="+str(control)+",server=on,wait=off","-device","isa-serial,chardev=vaioctl,index=1"]
         (e/"config.json").write_text(json.dumps({"command":cmd,"target":"fresh 64GiB qcow2","network":"restricted QEMU slirp; loopback host relay only","test":"isolated guided installation and disk-only reboot"},indent=2))
+        # Software emulation has much higher boot/input latency. Scope the
+        # extended budget to the isolated installed-system qualification.
+        slow_live = installed_probe is not None and accel == "tcg"
         def q(cmd,args=None):return probe.qmp(sock,[(cmd,args)])[0]
         def keys(*names):
             q("send-key",{"keys":[{"type":"qcode","data":k} for k in names],"hold-time":40})
-            time.sleep(.065)
+            time.sleep(.15 if slow_live else .065)
         def type_text(s):
             plain={" ":"spc","/":"slash","-":"minus",".":"dot",";":"semicolon","=":"equal"}
             shifted={'"':"apostrophe","&":"7",":":"semicolon","_":"minus"}
@@ -57,7 +60,7 @@ def main(installed_probe=None):
         def screen(name):
             q("screendump",{"filename":str(e/(name+".ppm"))})
         def launch(s):
-            keys("alt","f2");time.sleep(2);keys("ctrl","a");type_text(s);keys("ret")
+            keys("alt","f2");time.sleep(8 if slow_live else 2);keys("ctrl","a");type_text(s);keys("ret")
         def serial():
             return (e/"serial.txt").read_text(errors="replace").replace("\r","") if (e/"serial.txt").exists() else ""
         def wait_marker(marker,seconds):
@@ -79,13 +82,13 @@ def main(installed_probe=None):
                 for _ in range(45):
                     if sock.exists():break
                     time.sleep(1)
-                time.sleep(65 if accel=="kvm" else 150)
+                time.sleep(420 if slow_live else (65 if accel=="kvm" else 150))
                 screen("01-desktop")
                 launch('konsole -e sudo bash -c "mkdir -p /mnt/vaioqa; mount -L VAIOQA /mnt/vaioqa; bash /mnt/vaioqa/probe.sh"')
-                if not wait_marker("VAIO_INSTALLER_DISK_PREFLIGHT_PASS",45):
+                if not wait_marker("VAIO_INSTALLER_DISK_PREFLIGHT_PASS",120 if slow_live else 45):
                     screen("02-preflight-retry")
                     launch('konsole -e sudo bash -c "mkdir -p /mnt/vaioqa; mount -L VAIOQA /mnt/vaioqa; bash /mnt/vaioqa/probe.sh"')
-                if not wait_marker("VAIO_INSTALLER_DISK_PREFLIGHT_PASS",45):
+                if not wait_marker("VAIO_INSTALLER_DISK_PREFLIGHT_PASS",120 if slow_live else 45):
                     raise RuntimeError("Live disk preflight not observed")
                 screen("03-preflight")
                 if not wait_marker("VAIO_CI_SHUTDOWN_CHANNEL_READY",60):

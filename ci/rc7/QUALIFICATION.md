@@ -1,4 +1,4 @@
-# RC7 — Qualification handoff (2026-12-16)
+# RC7 — Qualification handoff (2026-12-18)
 
 RC7 remains a development branch. The existing RC6 ISO is the exact reference candidate, not an RC7 release.
 
@@ -7,7 +7,9 @@ RC7 remains a development branch. The existing RC6 ISO is the exact reference ca
 | Fedora 45 package transaction, signature rejection, old kernel retention in container | Actions run 49803442496 | Pass in isolated container; no kernel boot |
 | KDE/VAIO user checkpoint and maintenance logic | Actions run 49837222542 | Pass: 27 regression tests |
 | Interactive login to installed RC6 on disposable QEMU clone | Actions run 49802563977 | Failed before VM launch: KVM access unavailable |
-| Same installed login with KVM/TCG fallback | Actions run 49837390302 | Started; inspect its final result before claiming success |
+| Same installed login with KVM/TCG fallback | Actions run 49837390302 | Failed in TCG before installation. Live disk preflight marker absent. No login attempted. |
+
+The follow-up checks the runner's device ACL again immediately before QEMU and allows more time for the Live desktop in software emulation. Only the two pre-installation desktop frames are eligible for upload alongside the JSON summaries. No login frame or password is collected as an artifact. Check the new run separately before changing the verdict.
 
 The regression tests exercise empty/missing configs, cancellation, symlinks, hard links, FIFO, oversized/corrupt checkpoints, ambiguous JSON, concurrent modification, lock contention, partial restore rollback, preservation of independent edits, payload integrity, DNF exit codes and blocking upgrades without the required audit/backup. They do not run sudo or DNF.
 

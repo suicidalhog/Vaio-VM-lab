@@ -13,7 +13,8 @@ import time
 
 from recovery import Recovery, require, directory
 
-RC6_MANIFEST = "7689c93a08a0fd9d788fab247aac9bc17e5504d4c7982a54e55963e64d980455"
+PIN = Path("/usr/share/vaio-rc7/payload.sha256")
+FILE_COUNT = 44
 DNF = ["/usr/bin/dnf5", "--refresh", "--setopt=*.pkg_gpgcheck=1",
        "--setopt=*.skip_if_unavailable=0", "--setopt=assumeyes=0"]
 ENV = {"LANG":"C", "LC_ALL":"C", "PATH":"/usr/sbin:/usr/bin:/sbin:/bin"}
@@ -35,8 +36,11 @@ def trust(path, owner):
     return path.read_bytes()
 
 
-def payload(root, owner=0, expected=RC6_MANIFEST):
+def payload(root, owner=0, expected=None):
     try:
+        if expected is None:
+            directory(PIN.parent)
+            expected = trust(PIN,0).decode("ascii").strip()
         directory(root)
         require(root.stat().st_uid == owner, "Proprietário inesperado")
         data = trust(root/"PAYLOAD.sha256",owner)
@@ -48,7 +52,7 @@ def payload(root, owner=0, expected=RC6_MANIFEST):
             seen.add(match[2])
             require(hashlib.sha256(trust(root/match[2],owner)).hexdigest() == match[1],
                     "Arquivo modificado")
-        return len(seen) == 41 and {p.name for p in root.iterdir()} == seen | {"PAYLOAD.sha256"}
+        return len(seen) == FILE_COUNT and {p.name for p in root.iterdir()} == seen | {"PAYLOAD.sha256"}
     except (ValueError, OSError, UnicodeError):
         return False
 
@@ -65,7 +69,7 @@ def audit():
         "selinux_enforcing": command("getenforce") == "Enforcing",
         "firewall": command("systemctl","is-active","firewalld.service") == "active",
         "autenticacao_configurada": command("authselect","check") is not None,
-        "kit_rc6_em_opt": payload(Path("/opt/vaio-gaming-kit")),
+        "kit_rc7_em_opt": payload(Path("/opt/vaio-gaming-kit")),
         "conta_de_laboratorio_ausente": not any(
             line.split(":",1)[0] in {"vaioqa","liveuser"} for line in Path("/etc/passwd").read_text().splitlines()),
         "usuario_comum": os.geteuid()!=0,

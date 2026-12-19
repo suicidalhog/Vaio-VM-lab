@@ -187,7 +187,7 @@ class Maintenance(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         lines = []
-        for n in range(41):
+        for n in range(m.FILE_COUNT):
             path = self.root/f"file{n}.txt"
             data = str(n).encode()
             path.write_bytes(data)

@@ -36,16 +36,29 @@ def login(password, expected):
 def change_password(old, new):
     child = pexpect.spawn("/usr/sbin/runuser", ["-u", "vaiotarget", "--", "/usr/bin/passwd"],
                           encoding="utf-8", timeout=25)
+    phase = "current-password"
     try:
         child.expect(r"(?i)(?:current|old)[^:]*password:")
         child.sendline(old)
-        child.expect(r"(?i)new password:")
+        phase = "new-password"
+        child.expect(r"(?i)new[^:\\r\\n]*password:|(?i:password new):")
         child.sendline(new)
-        child.expect(r"(?i)(?:retype|repeat)[^:]*password:")
+        phase = "repeat-password"
+        child.expect(r"(?i)(?:retype|repeat|confirm)[^:]*password:")
         child.sendline(new)
         child.expect(pexpect.EOF)
         child.close()
         require(child.exitstatus == 0, "Native password change failed")
+    except (pexpect.EOF, pexpect.TIMEOUT):
+        # Log only a fixed classification, never pexpect buffers or credentials.
+        words = str(child.before).lower()
+        categories = [name for name in ("authentication token manipulation error",
+                      "permission denied", "password unchanged", "bad password",
+                      "authentication failure", "password has been already used",
+                      "only root can", "not found", "cannot lock", "not exist")
+                      if name in words]
+        print("Password-change phase:", phase, "categories:", categories, flush=True)
+        raise
     finally:
         child.close(force=True)
 

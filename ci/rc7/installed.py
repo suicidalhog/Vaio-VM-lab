@@ -3,6 +3,7 @@ No remote access. No credentials, guest filesystem or raw logs in artifacts.
 """
 import importlib.util
 import greeter
+import image_recovery
 import json
 import os
 import pathlib
@@ -133,6 +134,7 @@ def login(work, cmd, password, n, prev, output):
         return evidence(serial.read_text(errors="ignore")) if serial.exists() else {}
     process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     sent = False
+    start = time.monotonic()
     try:
         deadline = time.monotonic()+(570 if "q35,accel=kvm" in cmd else 900)
         while process.poll() is None and time.monotonic()<deadline:
@@ -164,7 +166,8 @@ def login(work, cmd, password, n, prev, output):
                 process.kill()
                 process.wait()
         values = signals()
-        row = {"boot":n, "login_submitted":sent, "clean_exit":closed, "observed":values,
+        row = {"boot":n, "elapsed_seconds":round(time.monotonic()-start, 2),
+               "login_submitted":sent, "clean_exit":closed, "observed":values,
                "passed":sent and closed and verdict(values,n,prev)}
         output.append(row)
         print(json.dumps(row),flush=True)
@@ -193,6 +196,10 @@ def installed(disk, nvram, cmd, e, result):
                 if not login(work,boot,password,n,prev,report["boots"]):
                     return 1
                 prev = report["boots"][-1]["observed"]["BOOT"]
+                if n == 1:
+                    report["image_recovery"] = image_recovery.exercise(work)
+                else:
+                    report["image_recovery"]["restored_boot_verified"] = True
             subprocess.run(["qemu-img","check",str(work/"qa.qcow2")], check=True)
             result["installed_reboot_verified"]=True
             report["passed"] = True

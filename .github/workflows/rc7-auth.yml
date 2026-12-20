@@ -1,0 +1,62 @@
+name: RC7 native accounts and PAM regression
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rc7/seguranca-e-recuperacao']
+    paths:
+      - '.github/workflows/rc7-auth.yml'
+      - 'ci/rc7/auth-lab.py'
+      - 'ci/rc7/image_recovery.py'
+      - 'ci/rc7/image-recovery-check.py'
+permissions:
+  contents: read
+jobs:
+  pam:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build isolated Fedora fixture
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence
+          docker build -t vaio-auth-lab:local - <<'DOCKER'
+          FROM registry.fedoraproject.org/fedora:45
+          RUN dnf5 install -y python3 python3-pexpect shadow-utils util-linux passwd pam && dnf5 clean all
+          DOCKER
+      - name: Exercise native user lifecycle and real PAM with no network
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -v "$PWD/ci/rc7/auth-lab.py:/auth-lab.py:ro" -v "$PWD/evidence:/evidence" vaio-auth-lab:local bash -ec 'echo disposable >/run/vaio-auth-lab; exec python3 /auth-lab.py'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rc7-auth-evidence
+          path: evidence/auth.json
+          retention-days: 14
+          if-no-files-found: warn
+  image-recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test real QEMU full-image recovery with synthetic data
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y qemu-utils
+          mkdir evidence
+          python3 ci/rc7/image-recovery-check.py -v 2>&1 | tee evidence/image-recovery.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rc7-image-recovery-evidence
+          path: evidence/image-recovery.log
+          retention-days: 14
+          if-no-files-found: warn

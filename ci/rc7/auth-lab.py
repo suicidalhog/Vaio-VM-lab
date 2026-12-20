@@ -55,7 +55,10 @@ def change_password(old, new):
         categories = [name for name in ("authentication token manipulation error",
                       "permission denied", "password unchanged", "bad password",
                       "authentication failure", "password has been already used",
-                      "only root can", "not found", "cannot lock", "not exist")
+                      "only root can", "not found", "cannot lock", "not exist", "too similar", "too long", "too short", "dictionary check",
+                      "not enough", "no password supplied", "password is the same",
+                      "consecutive", "cracklib", "password quality check", "error while reading",
+                      "too many", "less than", "user name")
                       if name in words]
         print("Password-change phase:", phase, "categories:", categories, flush=True)
         raise
@@ -73,9 +76,9 @@ def main():
     report = {"environment": "Fedora 45 container", "oobe_verified": False,
               "graphical_login_verified": False, "checks": {}}
     checks = report["checks"]
-    password = "Aa1!" + secrets.token_urlsafe(24)
-    new = "Bb2!" + secrets.token_urlsafe(24)
-    wrong = "Cc3!" + secrets.token_urlsafe(24)
+    password = "Aa1!" + secrets.token_urlsafe(12)
+    new = "Bb2!" + secrets.token_urlsafe(12)
+    wrong = "Cc3!" + secrets.token_urlsafe(12)
     try:
         for user in ("vaioactor", "vaiotarget"):
             run("/usr/sbin/useradd", "-m", "-s", "/bin/bash", user)

@@ -2,6 +2,7 @@
 No remote access. No credentials, guest filesystem or raw logs in artifacts.
 """
 import importlib.util
+import greeter
 import json
 import os
 import pathlib
@@ -96,7 +97,8 @@ def verdict(data, n, previous):
             and data.get("ROOT_STATUS") in ("L", "LK")
             and data.get("USER_STATUS") in ("P", "PS")
             and re.fullmatch("[0-9a-f-]{36}", data.get("BOOT","")) is not None
-            and previous != data["BOOT"] and "ERROR_LINE" not in data)
+            and previous != data["BOOT"] and "ERROR_LINE" not in data and "TIMEOUT" not in data
+            and data.get("PRIVILEGES") == "ordinary")
 
 
 def login(work, cmd, password, n, prev, output):
@@ -116,14 +118,12 @@ def login(work, cmd, password, n, prev, output):
             if "ERROR_LINE" in values or "TIMEOUT" in values or values.get("GREETER") == "missing":
                 break
             if not sent and values.get("READY") == "yes":
-                time.sleep(10)
-                runner.probe.qmp(socket, [("screendump", {"filename": str(screen)})])
-                words = subprocess.check_output(["tesseract", str(screen), "stdout", "--psm","11"],
-                                                stderr=subprocess.DEVNULL, timeout=20, text=True)
-                if not re.search(r"password|vaio\s*qa", words, re.I):
-                    print("No reviewed login prompt. Stopping without typing.")
+                if not greeter.visible(runner.probe.qmp,socket,screen):
+                    print("No verified login screen. Stopping without typing.")
                     break
-                if "DESKTOP" in signals():
+                current=signals()
+                if (current.get("BOOT")!=values.get("BOOT") or current.get("GREETER")!="present"
+                        or any(k in current for k in ("DESKTOP","TIMEOUT","ERROR_LINE","OFF"))):
                     break
                 sent = True
                 # Local key events only. Never save screen content after this point.
@@ -163,15 +163,18 @@ def installed(disk, nvram, cmd, e, result):
             password = "".join(secrets.choice(string.ascii_lowercase) for _ in range(24))
             provision(work,disk,nvram,password)
             prev = None
+            result["disk_only_boot_attempted"]=True
             for n in (1,2):
                 if not login(work,boot,password,n,prev,report["boots"]):
                     return 1
                 prev = report["boots"][-1]["observed"]["BOOT"]
             subprocess.run(["qemu-img","check",str(work/"qa.qcow2")], check=True)
+            result["installed_reboot_verified"]=True
             report["passed"] = True
             return 0
     finally:
         out.write_text(json.dumps(report,indent=2)+"\n")
+        (e/"result.json").write_text(json.dumps(result,indent=2)+"\n")
 
 
 if __name__ == "__main__":

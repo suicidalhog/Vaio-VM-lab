@@ -31,8 +31,11 @@ jobs:
           mkdir evidence seed
           echo '6bf88048f1945a53551627b6dac216c0354aa9b1d6291f7b7cc57524a2996ede  candidate/VAIO-Fedora45-KDE-RC6.iso' | sha256sum -c -
           sudo apt-get update
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools python3-venv tesseract-ocr acl
-          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -u):rw" /dev/kvm; fi
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools python3-venv tesseract-ocr imagemagick acl
+          if [[ -c /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+            sudo usermod -aG kvm "$(id -un)"
+          fi
           # Only on disposable hosted runner: supermin needs a readable kernel.
           kernel="/boot/vmlinuz-$(uname -r)"
           if [[ -f "$kernel" ]]; then sudo setfacl -m u:"$USER":r "$kernel"; fi
@@ -109,7 +112,11 @@ jobs:
           else
             echo 'QEMU acceleration: TCG (software fallback; no KVM access)'
           fi
-          qa-venv/bin/python ci/rc7/installed.py --iso candidate/VAIO-Fedora45-KDE-RC6.iso --seed seed.iso --evidence evidence --revision RC6
+          if [[ -c /dev/kvm ]]; then
+            sg kvm -c 'exec qa-venv/bin/python ci/rc7/installed.py --iso candidate/VAIO-Fedora45-KDE-RC6.iso --seed seed.iso --evidence evidence --revision RC6'
+          else
+            qa-venv/bin/python ci/rc7/installed.py --iso candidate/VAIO-Fedora45-KDE-RC6.iso --seed seed.iso --evidence evidence --revision RC6
+          fi
       - uses: actions/upload-artifact@v6
         if: always()
         with:

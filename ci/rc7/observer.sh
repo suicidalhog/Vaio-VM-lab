@@ -12,7 +12,11 @@ echo "RC7:FIREWALL=$(systemctl is-active firewalld.service || :)"
 echo "RC7:ROOT_STATUS=$(LC_ALL=C passwd -S root | cut -d' ' -f2)"
 echo "RC7:USER_STATUS=$(LC_ALL=C passwd -S vaioqa | cut -d' ' -f2)"
 [[ "$(id -u vaioqa)" -ge 1000 ]]
-! id -nG vaioqa | tr ' ' '\n' | grep -Fxq wheel || exit 1
+groups=$(id -nG vaioqa)
+[[ " $groups " != *" wheel "* ]]
+if runuser -u vaioqa -- test -w /etc/shadow; then exit 1; fi
+if runuser -u vaioqa -- test -w /opt/vaio-gaming-kit; then exit 1; fi
+echo RC7:PRIVILEGES=ordinary
 [[ ! -e /etc/plasmalogin.conf.d/99-vaioqa.conf ]]
 cd /opt/vaio-gaming-kit
 echo '7689c93a08a0fd9d788fab247aac9bc17e5504d4c7982a54e55963e64d980455  PAYLOAD.sha256' | sha256sum --check --status
@@ -21,12 +25,15 @@ sha256sum --check --status PAYLOAD.sha256
 echo RC7:KIT=ok
 systemctl is-active --quiet display-manager.service
 # A local greeter must exist, with no active session for this account.
-for i in $(seq 1 90); do
-    if loginctl list-sessions --no-legend --no-pager | grep -Eiq 'greeter|plasmalogin'; then
+for i in $(seq 1 145); do
+    seat=$(loginctl show-seat seat0 -p ActiveSession --value || :)
+    if [[ -n "$seat" && $(loginctl show-session "$seat" -p Name --value || :) == plasmalogin ]] &&
+       [[ $(loginctl show-session "$seat" -p Remote --value || :) == no ]] &&
+       pgrep -u plasmalogin -f 'plasma-login-greeter' >/dev/null; then
         echo RC7:GREETER=present
         break
     fi
-    if (( i == 90 )); then echo RC7:GREETER=missing; exit 1; fi
+    if (( i == 145 )); then echo RC7:GREETER=missing; exit 1; fi
     sleep 1
 done
 uid=$(id -u vaioqa)

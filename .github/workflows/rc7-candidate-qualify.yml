@@ -1,0 +1,169 @@
+name: RC7 candidate USB and installed qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rc7/seguranca-e-recuperacao']
+    paths:
+      - '.github/workflows/rc7-candidate-qualify.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  await-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    steps:
+      - name: Wait for exact RC7 composition and UEFI qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 240); do
+            row=$(gh api repos/"$GH_REPO"/actions/runs/50556667655)
+            jq -e '.head_sha == "b9e658322f3b0885debd7f78dbd2b8b4b2ea8aaf" and .head_branch == "rc7/seguranca-e-recuperacao"' <<< "$row" >/dev/null
+            if [[ $(jq -r .status <<< "$row") == completed ]]; then
+              jq -e '.conclusion == "success"' <<< "$row" >/dev/null
+              exit 0
+            fi
+            sleep 30
+          done
+          echo '::error::Candidate build did not complete within the waiting budget.'
+          exit 1
+  installed:
+    needs: await-candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: VAIO-Fedora45-KDE-RC7-BOOT-CANDIDATE
+          path: candidate
+          run-id: 50556667655
+          github-token: ${{ github.token }}
+      - name: Prepare isolated QA harness and pinned browser
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence seed
+          grep -Fx 'source_commit=b9e658322f3b0885debd7f78dbd2b8b4b2ea8aaf' candidate/BUILD.txt
+          grep -Fx 'Native UEFI Live and Secure Boot approved in QEMU. Installed disk and physical hardware NOT certified.' candidate/STATUS.txt
+          test "$(wc -l < candidate/SHA256SUMS)" -eq 1
+          grep -Ex '[a-f0-9]{64}  VAIO-Fedora45-KDE-RC7\.iso' candidate/SHA256SUMS
+          (cd candidate && sha256sum -c SHA256SUMS)
+          cp candidate/SHA256SUMS evidence/candidate-sha256.txt
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso libguestfs-tools python3-venv tesseract-ocr imagemagick acl
+          if [[ -c /dev/kvm ]]; then
+            sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+            sudo usermod -aG kvm "$(id -un)"
+          fi
+          # Only on disposable hosted runner: supermin needs a readable kernel.
+          kernel="/boot/vmlinuz-$(uname -r)"
+          if [[ -f "$kernel" ]]; then sudo setfacl -m u:"$USER":r "$kernel"; fi
+          ls -l /boot/vmlinuz* | tee evidence/host-kernels.txt
+          export LIBGUESTFS_BACKEND=direct
+          timeout 240 libguestfs-test-tool > evidence/guestfs-preflight.log 2>&1
+          grep -F "===== TEST FINISHED OK =====" evidence/guestfs-preflight.log
+          # Test actual filesystem inspection before spending time installing.
+          truncate -s 256M "$RUNNER_TEMP/vaio-audit-test.raw"
+          guestfish -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : part-disk /dev/sda mbr : mkfs ext4 /dev/sda1 : mount /dev/sda1 / : write /probe VAIO_AUDIT_OK
+          guestfish --ro -a "$RUNNER_TEMP/vaio-audit-test.raw" -- run : mount-ro /dev/sda1 / : cat /probe | grep -F VAIO_AUDIT_OK
+          rm "$RUNNER_TEMP/vaio-audit-test.raw"
+          python3 -m venv qa-venv
+          qa-venv/bin/pip install playwright==1.51.0
+          qa-venv/bin/python -m playwright install --with-deps chromium
+          qa-venv/bin/python -m py_compile ci/installer-webui-roundtrip.py ci/installer-webui-drive.py ci/installer-loopback-proxy.py
+          bash -n ci/installer-guest-probe.sh
+          cp ci/installer-guest-probe.sh seed/probe-base.sh
+          cp ci/installer-loopback-proxy.py seed/relay.py
+          cp ci/installer-serial-shutdown.sh seed/shutdown.sh
+          # Marker exists only inside the disposable Live guest, after ping receipt.
+          sed -i '/^echo VAIO_CI_SERIAL_PING_ACK$/i touch /run/vaio-ci-ping-ok' seed/shutdown.sh
+          cp ci/installer-session-launch.sh seed/launch.sh
+          bash -n seed/launch.sh
+          bash -n seed/shutdown.sh
+          qa-venv/bin/python -m py_compile ci/installer-rc6-session-roundtrip.py ci/rc7/installed.py
+          cat > seed/probe.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec >/dev/ttyS0 2>&1
+          [[ $EUID == 0 && $(cat /sys/class/dmi/id/product_name) == VAIO-INSTALL-CI ]]
+          [[ $(findmnt -n -o FSTYPE /) == overlay ]]
+          bash /mnt/vaioqa/probe-base.sh
+          # Start root shutdown control and unprivileged relay before opening Anaconda.
+          # Both run only in the disposable CI Live session.
+          [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]
+          echo VAIO_STARTING_SERIAL_SERVICE
+          if ! systemctl is-active --quiet vaio-ci-shutdown.service; then
+            systemd-run --unit=vaio-ci-shutdown --collect /usr/bin/bash /mnt/vaioqa/shutdown.sh
+          fi
+          if ! systemctl is-active --quiet vaio-ci-relay.service; then
+            systemd-run --unit=vaio-ci-relay --collect --uid="$SUDO_USER" --property=StandardOutput=append:/dev/ttyS0 --property=StandardError=inherit /usr/bin/bash /mnt/vaioqa/relay.sh
+          fi
+          systemd-run --unit=vaio-ci-launch --collect /usr/bin/bash /mnt/vaioqa/launch.sh "$SUDO_USER"
+          SH
+          cat > seed/relay.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          for i in $(seq 1 360); do
+            if [[ -f /run/anaconda/backend_ready ]]; then
+              exec python3 -u /mnt/vaioqa/relay.py
+            fi
+            sleep 1
+          done
+          echo VAIO_RELAY_BACKEND_TIMEOUT
+          exit 1
+          SH
+          bash -n seed/probe.sh seed/relay.sh
+          xorriso -as mkisofs -V VAIOQA -o seed.iso seed
+      - name: Secure Boot via read-only virtual USB at 4 GiB RAM
+        run: |
+          set -euo pipefail
+          sudo python3 ci/qemu-repeat-probe.py --iso candidate/VAIO-Fedora45-KDE-RC7.iso --evidence evidence/usb --timeout 900 --usb --ram 4096 --vcpus 4 --firmware /usr/share/OVMF/OVMF_CODE_4M.ms.fd --vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd --secure
+          sudo chown -R "$(id -u):$(id -g)" evidence/usb
+          python3 ci/verify-secure-evidence.py evidence/usb
+          grep -F 'GUI smoke OK: 11 abas' evidence/usb/serial.txt
+          grep -Fx 'VAIO_RC7_MAINTENANCE_OK' evidence/usb/serial.txt
+          (cd candidate && sha256sum -c SHA256SUMS)
+      - name: Install exact RC7 and require KDE login twice on a private overlay
+        env:
+          LIBGUESTFS_BACKEND: direct
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Device rules may reset an ACL during package/browser setup.
+          if [[ -c /dev/kvm ]]; then
+            sudo udevadm settle --timeout=15 || echo 'udev still busy'
+            sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+            getfacl -n /dev/kvm
+          fi
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            echo 'QEMU acceleration: KVM'
+          else
+            echo 'QEMU acceleration: TCG (software fallback; no KVM access)'
+          fi
+          if [[ -c /dev/kvm ]]; then
+            sg kvm -c 'exec qa-venv/bin/python ci/rc7/installed.py --iso candidate/VAIO-Fedora45-KDE-RC7.iso --seed seed.iso --evidence evidence --revision RC7'
+          else
+            qa-venv/bin/python ci/rc7/installed.py --iso candidate/VAIO-Fedora45-KDE-RC7.iso --seed seed.iso --evidence evidence --revision RC7
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rc7-candidate-qualification
+          path: |
+            evidence/usb/result.json
+            evidence/usb/config.json
+            evidence/usb/secure-verdict.json
+            evidence/candidate-sha256.txt
+            evidence/01-desktop.ppm
+            evidence/02-preflight-retry.ppm
+            evidence/rc7-summary.json
+            evidence/result.json
+            evidence/installed-audit/installed-image-audit.json
+          retention-days: 14
+          if-no-files-found: warn

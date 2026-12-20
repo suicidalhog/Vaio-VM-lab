@@ -34,3 +34,14 @@ The regression tests exercise empty/missing configs, cancellation, symlinks, har
 - [ ] Release only after gates are verified. Do not represent this branch as a bootable RC7 ISO.
 
 No host disk modification, physical hardware testing, stable ISO publication or merge to main was performed in this iteration. The current candidate is not a stable release. The 4 GiB USB VM test is not a benchmark of the actual VAIO.
+
+## Expanded qualification — 2026-12-19
+
+- [Actions run 50558684060](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/50558684060): real QEMU sparse synthetic disk recovery tests passed (3 cases). The PAM job passed native command-line user creation, privilege boundaries, wrong password rejection, and correct password acceptance, but failed password change. This does not demonstrate the graphical OOBE.
+- [Actions run 50558960731](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/50558960731): repeat PAM and image check with CrackLib dictionaries installed, pending at time of writing.
+- [Actions run 50558692500](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/50558692500): RC6 reference full private QCOW2 + EFI backup, simulated loss, independent restore and second desktop boot; pending. No physical disk or remote backup media.
+- [Actions run 50558918192](https://github.com/suicidalhog/Vaio-VM-lab/actions/runs/50558918192): bounded CPU/RAM instrumentation and 5 kernel-evidence validator tests passed. These are runner metrics and synthetic validator cases, not physical performance or three native kernel boots.
+- [Physical test protocol](PHYSICAL-QUALIFICATION.md) includes non-destructive USB testing, Ryzen 7 5825U/Radeon and peripherals, and a three-boot kernel/fallback evidence procedure.
+- The running RC7 composition and candidate qualification retain their original checkout; the new image-recovery test must also be executed against the exact RC7 candidate before final qualification.
+
+Remaining: native graphical account creation, complete PAM lifecycle on actual installed RC7, three native kernel boots after genuine update, full virtual OS restoration confirmation, physical performance and hardware tests. No final release.

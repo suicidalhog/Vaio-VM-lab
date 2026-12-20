@@ -49,13 +49,35 @@ def clone_command(original, disk, nvram, work):
             "-drive", "file="+str(work/"qa.qcow2")+",format=qcow2,if=virtio", "-boot", "c"]
 
 
-def provision(work, disk, nvram, password):
+def scripts_for_revision(revision):
+    if revision not in ("RC6", "RC7"):
+        raise ValueError("Unrecognized candidate revision")
+    user_script = session.USER_SCRIPT
+    observer = (HERE/"observer.sh").read_text()
+    if revision == "RC7":
+        pin = (HERE/"payload.sha256").read_text().strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", pin):
+            raise ValueError("Invalid RC7 payload digest")
+        old = "7689c93a08a0fd9d788fab247aac9bc17e5504d4c7982a54e55963e64d980455"
+        if (observer.count(old) != 1 or user_script.count("GUI smoke OK: 10 abas") != 1
+                or user_script.count("  echo VAIO_QA_SESSION_PASS") != 1):
+            raise ValueError("Stale qualification anchors")
+        observer = observer.replace(old, pin)
+        user_script = user_script.replace("GUI smoke OK: 10 abas", "GUI smoke OK: 11 abas")
+        user_script = user_script.replace("  echo VAIO_QA_SESSION_PASS", """  python3 -B /opt/vaio-gaming-kit/maintenance.py backup
+  python3 -B /opt/vaio-gaming-kit/maintenance.py list | grep -F 'íntegro'
+  echo VAIO_QA_SESSION_PASS""")
+    return user_script, observer
+
+
+def provision(work, disk, nvram, password, revision):
     image = work/"qa.qcow2"
     cmd = ["qemu-img", "create", "-f", "qcow2", "-F", "qcow2", "-b", str(disk), str(image)]
     subprocess.run(cmd, check=True)
     shutil.copyfile(nvram, work/"vars.fd")
-    files = {"user.sh": (session.USER_SCRIPT, "/usr/local/libexec/vaioqa-user.sh"),
-             "observer.sh": ((HERE/"observer.sh").read_text(), "/usr/local/libexec/vaioqa-observer.sh"),
+    user_script, observer = scripts_for_revision(revision)
+    files = {"user.sh": (user_script, "/usr/local/libexec/vaioqa-user.sh"),
+             "observer.sh": (observer, "/usr/local/libexec/vaioqa-observer.sh"),
              "observer.service": (session.UNIT.replace("360","480"), "/etc/systemd/system/vaioqa-observer.service"),
              "desktop": (session.DESKTOP, "/home/vaioqa/.config/autostart/vaioqa-probe.desktop")}
     # User creation is a prerequisite of this test, not evidence of OOBE.
@@ -151,7 +173,10 @@ def login(work, cmd, password, n, prev, output):
 
 def installed(disk, nvram, cmd, e, result):
     out = e/"rc7-summary.json"
-    report = {"iso":"RC6", "installation_verified":True, "autologin_configured":False,
+    revision = result.get("revision")
+    if revision not in ("RC6", "RC7"):
+        raise ValueError("Missing audited revision")
+    report = {"iso":revision, "installation_verified":True, "autologin_configured":False,
               "oobe_user_creation_verified":False, "precreated_test_user":True,
               "hardware_verified":False, "boots":[], "passed":False}
     try:
@@ -161,7 +186,7 @@ def installed(disk, nvram, cmd, e, result):
             report["acceleration"] = "kvm" if "q35,accel=kvm" in boot else "tcg"
             print("RC7 VM acceleration:", report["acceleration"], flush=True)
             password = "".join(secrets.choice(string.ascii_lowercase) for _ in range(24))
-            provision(work,disk,nvram,password)
+            provision(work,disk,nvram,password,revision)
             prev = None
             result["disk_only_boot_attempted"]=True
             for n in (1,2):

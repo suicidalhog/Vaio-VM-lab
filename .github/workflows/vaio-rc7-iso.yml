@@ -1,0 +1,134 @@
+name: VAIO RC7 - integrated ISO build and native boot
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rc7/seguranca-e-recuperacao']
+    paths:
+      - '.github/workflows/vaio-rc7-iso.yml'
+      - 'ci/rc7/prepare.py'
+      - 'ci/rc7/overlay.sh'
+      - 'ci/rc7/compose.sh'
+      - 'ci/rc7/payload.sha256'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: vaio-rc7-composition
+  cancel-in-progress: false
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify RC7 source, checkpoint and maintenance
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" != 0
+          python3 -m unittest discover -s ci/rc7 -p test_rc7.py -v
+          bash -n ci/rc7/compose.sh
+          bash -n ci/rc7/overlay.sh
+      - name: Prepare disposable hosted runner
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p iso-work/evidence iso-out
+          df -h > iso-work/evidence/disk-before.txt
+          # Remove only unused preinstalled SDKs on this disposable GitHub VM.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          sudo apt-get clean
+          df -h | tee iso-work/evidence/disk-after.txt
+          avail=$(df -PB1 "$PWD" | awk 'NR==2 {print $4}')
+          if (( avail < 25*1024*1024*1024 )); then
+            echo "::error::KIWI requires at least 25 GiB free in this experimental hosted build; use a larger disposable runner."
+            exit 1
+          fi
+          echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  VAIO_VM_Lab_RC2.zip' | sha256sum -c -
+          cp VAIO_VM_Lab_RC2.zip ci/prepare-kiwi.py iso-work/
+          cp -r ci docs iso-work/
+      - name: Compose custom Fedora 45 KDE Live in disposable build container
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged -v "$PWD/iso-work:/work" registry.fedoraproject.org/fedora:45 bash /work/ci/rc7/compose.sh
+      - name: Stage image and install QEMU
+        run: |
+          set -euo pipefail
+          sudo mv iso-work/VAIO-Fedora45-KDE-RC7.iso iso-out/
+          sudo cp iso-work/evidence/ISO.sha256 iso-out/SHA256SUMS
+          sudo chown -R "$(id -u):$(id -g)" iso-out
+          (cd iso-out && sha256sum -c SHA256SUMS)
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf grub-common xorriso mtools
+      - name: Audit actual ISO GRUB files and extract kernel for diagnostics
+        run: |
+          set -euo pipefail
+          mkdir -p iso-work/evidence/grub iso-work/diagnostic-kernel
+          iso=iso-out/VAIO-Fedora45-KDE-RC7.iso
+          xorriso -indev "$iso" -find / -name grub.cfg -exec lsdl -- > iso-work/evidence/grub/list.txt 2>&1
+          found=0; failed=0
+          for path in /boot/grub2/grub.cfg /EFI/BOOT/grub.cfg /EFI/fedora/grub.cfg; do
+            name=$(echo "$path" | tr / _)
+            dest="iso-work/evidence/grub/$name"
+            if xorriso -osirrox on -indev "$iso" -extract "$path" "$dest" >> iso-work/evidence/grub/extract.log 2>&1; then
+              found=$((found+1))
+              if ! grub-script-check "$dest" >> iso-work/evidence/grub/syntax.log 2>&1; then failed=$((failed+1)); fi
+            fi
+          done
+          printf 'found=%s\nfailed=%s\n' "$found" "$failed" | tee iso-work/evidence/grub/result.txt
+          # Extract both files only for a separate diagnostic path, never release criteria.
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/linux iso-work/diagnostic-kernel/linux > iso-work/evidence/grub/kernel-extract.log 2>&1 || true
+          xorriso -osirrox on -indev "$iso" -extract /boot/x86_64/loader/initrd iso-work/diagnostic-kernel/initrd >> iso-work/evidence/grub/kernel-extract.log 2>&1 || true
+          stat -c 'iso_bytes=%s' "$iso" | tee iso-out/SIZE.txt
+          cat iso-out/SHA256SUMS
+          cat iso-work/evidence/embedded-checksum.txt
+          printf 'source_commit=%s\n' "$(git rev-parse HEAD)" > iso-out/BUILD.txt
+      - name: Native UEFI boot and separate direct-kernel diagnostic on failure
+        run: |
+          set -euo pipefail
+          iso=iso-out/VAIO-Fedora45-KDE-RC7.iso
+          python3 -m py_compile ci/qemu-probe.py
+          rc=0
+          sudo python3 ci/qemu-probe.py --iso "$iso" --evidence iso-work/evidence/native --timeout 600 || rc=$?
+          if (( rc != 0 )); then
+            if [[ -s iso-work/diagnostic-kernel/linux && -s iso-work/diagnostic-kernel/initrd ]]; then
+              sudo python3 ci/qemu-probe.py --iso "$iso" --evidence iso-work/evidence/direct --timeout 360 --kernel iso-work/diagnostic-kernel/linux --initrd iso-work/diagnostic-kernel/initrd || true
+            fi
+            echo "::error::Native boot acceptance failed. Direct kernel probe cannot approve ISO."
+            exit 1
+          fi
+          grep -F 'GUI smoke OK: 11 abas' iso-work/evidence/native/serial.txt
+          grep -F 'VAIO_RC7_MAINTENANCE_OK' iso-work/evidence/native/serial.txt
+          grep -Fx 'failed=0' iso-work/evidence/grub/result.txt
+          grep -Fx 'found=3' iso-work/evidence/grub/result.txt
+          printf 'UEFI live smoke passed; secure boot gate follows\n' > iso-out/STATUS.txt
+      - name: Verify native Secure Boot of exact RC7 ISO
+        run: |
+          set -euo pipefail
+          sudo python3 ci/qemu-probe.py --iso iso-out/VAIO-Fedora45-KDE-RC7.iso --evidence iso-work/evidence/secure --timeout 600 --firmware /usr/share/OVMF/OVMF_CODE_4M.ms.fd --vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd --secure
+          sudo chown -R "$(id -u):$(id -g)" iso-work/evidence/secure
+          python3 ci/verify-secure-evidence.py iso-work/evidence/secure
+          grep -F 'GUI smoke OK: 11 abas' iso-work/evidence/secure/serial.txt
+          grep -F 'VAIO_RC7_MAINTENANCE_OK' iso-work/evidence/secure/serial.txt
+          (cd iso-out && sha256sum -c SHA256SUMS)
+          cp iso-work/evidence/PAYLOAD.sha256 iso-out/
+          cp ci/rc7/MANUTENCAO.md iso-out/
+          printf 'Native UEFI Live and Secure Boot approved in QEMU. Installed disk and physical hardware NOT certified.\n' > iso-out/STATUS.txt
+      - name: Publish boot-tested candidate ISO
+        uses: actions/upload-artifact@v6
+        with:
+          name: VAIO-Fedora45-KDE-RC7-BOOT-CANDIDATE
+          path: iso-out/
+          compression-level: 0
+          retention-days: 90
+          if-no-files-found: error
+      - name: Export build and boot evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: vaio-kiwi-iso-evidence
+          path: iso-work/evidence/
+          retention-days: 30
+          if-no-files-found: warn

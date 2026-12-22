@@ -28,6 +28,23 @@ class PayloadTests(unittest.TestCase):
                 f.write(hashlib.sha256((self.root/n).read_bytes()).hexdigest()+"  "+n+"\n")
         self.assertEqual(audit.verify_payload(self.root,"RC6")["checked_files"],41)
         with self.assertRaises(ValueError):audit.verify_payload(self.root,"RC5")
+    def test_rc7_pinned_and_cannot_relabel_rc6(self):
+        from unittest.mock import patch
+        self.test_rc6_valid()
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            audit.verify_payload(self.root,"RC7")
+        with self.manifest.open("a") as f:
+            for n in sorted(audit.RC7_EXTRA):
+                (self.root/n).write_text(n)
+                f.write(hashlib.sha256((self.root/n).read_bytes()).hexdigest()+"  "+n+"\n")
+        with self.assertRaisesRegex(ValueError, "reviewed RC7"):
+            audit.verify_payload(self.root,"RC7")
+        with patch.object(audit,"RC7_PIN") as pin:
+            pin.read_text.return_value=hashlib.sha256(self.manifest.read_bytes()).hexdigest()
+            self.assertEqual(audit.verify_payload(self.root,"RC7")["checked_files"],44)
+            (self.root/"maintenance.py").write_text("broken")
+            with self.assertRaisesRegex(ValueError,"Hash mismatch"):
+                audit.verify_payload(self.root,"RC7")
     def test_rc4_cannot_pass_rc5(self):
         with self.assertRaises(ValueError):audit.verify_payload(self.root,"RC5")
     def test_modified(self):

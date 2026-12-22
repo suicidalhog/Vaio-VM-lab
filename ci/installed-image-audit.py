@@ -14,6 +14,9 @@ RC5_EXTRA={"RESOURCE-LAB.md","resource-lab.py","telemetry_policy.py","visual-lit
 
 RC6_EXTRA={"GAMING-READINESS.md","gaming-readiness.py"}
 
+RC7_EXTRA={"maintenance.py","recovery.py","MANUTENCAO.md"}
+RC7_PIN=P(__file__).resolve().parent/"rc7/payload.sha256"
+
 def verify_payload(root,revision="RC4"):
     root=P(root)
     manifest=root/"PAYLOAD.sha256"
@@ -29,13 +32,22 @@ def verify_payload(root,revision="RC4"):
         if path.is_symlink() or not path.is_file():raise ValueError("Missing or unsafe payload: "+name)
         if hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError("Hash mismatch: "+name)
         files[name]=digest
-    expected=EXPECTED | (RC5_EXTRA if revision in {"RC5","RC6"} else set()) | (RC6_EXTRA if revision=="RC6" else set())
-    count={"RC4":35,"RC5":39,"RC6":41}[revision]
+    expected = set(EXPECTED)
+    if revision in ("RC5","RC6","RC7"):
+        expected.update(RC5_EXTRA)
+    if revision in ("RC6","RC7"):
+        expected.update(RC6_EXTRA)
+    if revision == "RC7":
+        expected.update(RC7_EXTRA)
+    count={"RC4":35,"RC5":39,"RC6":41,"RC7":44}[revision]
     if not expected.issubset(files) or len(files)!=count:
         raise ValueError("Incomplete or unexpected "+revision+" manifest")
     actual={p.name for p in root.iterdir() if p.name!="PAYLOAD.sha256"}
     if actual!=set(files):raise ValueError("Untracked payload entries: "+str(sorted(actual-set(files))))
-    return {"checked_files":len(files),"manifest_sha256":hashlib.sha256(manifest.read_bytes()).hexdigest()}
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    if revision == "RC7" and digest != RC7_PIN.read_text().strip():
+        raise ValueError("Not the reviewed RC7 payload")
+    return {"checked_files":len(files),"manifest_sha256":digest}
 
 def audit(disk,out,revision="RC4"):
     disk=P(disk).resolve(strict=True);out=P(out)
@@ -58,6 +70,12 @@ def audit(disk,out,revision="RC4"):
     with tempfile.TemporaryDirectory(prefix="vaio-payload-audit-") as tmp:
         run("guestfish","--ro","-a",str(disk),"-i","copy-out","/opt/vaio-gaming-kit",tmp)
         payload=verify_payload(P(tmp)/"vaio-gaming-kit",revision)
+    if revision == "RC7":
+        if run("virt-cat","-a",str(disk),"/usr/share/vaio-rc7/payload.sha256").strip() != payload["manifest_sha256"]:
+            raise ValueError("Missing or invalid installed digest")
+        accounts=run("virt-cat","-a",str(disk),"/etc/passwd").splitlines()
+        if any(line.split(":",1)[0] in {"liveuser","vaioqa","vaiotest"} for line in accounts):
+            raise ValueError("Unexpected live or QA account")
     efi=run("virt-ls","-a",str(disk),"-R","/boot/efi/EFI")
     (out/"efi-files.txt").write_text(efi)
     efi_lower=efi.lower()
@@ -75,5 +93,5 @@ def audit(disk,out,revision="RC4"):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("disk",type=P);p.add_argument("output",type=P)
-    p.add_argument("--revision",choices=["RC4","RC5","RC6"],default="RC4")
+    p.add_argument("--revision",choices=["RC4","RC5","RC6","RC7"],default="RC4")
     a=p.parse_args();audit(a.disk,a.output,a.revision)

@@ -1,0 +1,33 @@
+name: RC7 Fedora update and package verification
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rc7/seguranca-e-recuperacao', 'main']
+    paths:
+      - 'ci/rc7/fedora-transaction.sh'
+      - '.github/workflows/rc7-transaction.yml'
+      - 'ci/rc7/maintenance.py'
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Exercise DNF5 on an independent Fedora 45 container
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence
+          docker run --rm --workdir /tmp -v "$PWD:/src:ro" -v "$PWD/evidence:/evidence" registry.fedoraproject.org/fedora:45 \
+            bash -ec 'echo isolated-dnf >/run/vaio-rc7-test; exec bash /src/ci/rc7/fedora-transaction.sh'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rc7-fedora-transactions
+          path: evidence/*.txt
+          retention-days: 14
+          if-no-files-found: ignore

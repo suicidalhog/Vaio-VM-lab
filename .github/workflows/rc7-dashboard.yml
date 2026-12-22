@@ -1,0 +1,46 @@
+name: RC7 Fedora Control Center and CLI
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rc7/seguranca-e-recuperacao']
+    paths:
+      - '.github/workflows/rc7-dashboard.yml'
+      - 'ci/rc7/dashboard-check.py'
+      - 'ci/rc7/payload.sha256'
+permissions:
+  contents: read
+jobs:
+  gui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build pinned kit, run Tk and CLI as an ordinary user
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          echo 'ca8b7924fbd8129a3661373bf304968acb4f798936be961e7a1d20fa6cbfdbd0  VAIO_VM_Lab_RC2.zip' | sha256sum -c -
+          docker run --rm -i -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:45 bash -seu <<'SH'
+          set -o pipefail
+          dnf5 install -y python3 python3-tkinter xorg-x11-server-Xvfb xorg-x11-xauth unzip sudo util-linux
+          unzip -q /src/VAIO_VM_Lab_RC2.zip -d /tmp/kit
+          kit=/tmp/kit/VAIO-VM-Lab/VAIO-Fedora-Gaming-Kit-v6-RC2
+          python3 /src/ci/rc7/prepare.py "$kit"
+          dest=/opt/vaio-gaming-kit
+          mkdir -p "$dest"
+          while read -r name; do install -m644 "$kit/$name" "$dest/$name"; done < "$kit/install-files.txt"
+          (cd "$dest"; LC_ALL=C sort install-files.txt | xargs sha256sum > PAYLOAD.sha256)
+          install -Dm644 /src/ci/rc7/payload.sha256 /usr/share/vaio-rc7/payload.sha256
+          echo "$(cat /src/ci/rc7/payload.sha256)  $dest/PAYLOAD.sha256" | sha256sum -c -
+          useradd -m -s /bin/bash vaioqa
+          runuser -u vaioqa -- bash "$dest/setup.sh" --profiles-only
+          cd "$dest"
+          runuser -u vaioqa -- python3 -B -c 'import maintenance as m; from pathlib import Path; assert m.payload(Path("/opt/vaio-gaming-kit"))'
+          runuser -u vaioqa -- xvfb-run -a -s '-screen 0 2560x1440x24' /home/vaioqa/.local/bin/vaio-control-center --smoke-test
+          runuser -u vaioqa -- xvfb-run -a -s '-screen 0 2560x1440x24' python3 -B /src/ci/rc7/dashboard-check.py
+          cp -a "$dest" /home/vaioqa/kit
+          chown -R vaioqa:vaioqa /home/vaioqa/kit
+          runuser -u vaioqa -- python3 -B /src/ci/test-setup-idempotent.py /home/vaioqa/kit
+          SH

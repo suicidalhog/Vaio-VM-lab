@@ -1,0 +1,34 @@
+name: RC7 benchmark instrumentation and kernel evidence validator
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rc7/seguranca-e-recuperacao']
+    paths:
+      - '.github/workflows/rc7-performance.yml'
+      - 'ci/rc7/performance-probe.py'
+      - 'ci/rc7/kernel-evidence.py'
+      - 'ci/rc7/kernel-evidence-check.py'
+permissions:
+  contents: read
+jobs:
+  instrument:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Run bounded CPU and memory benchmark and verify gate logic
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir evidence
+          python3 ci/rc7/performance-probe.py | tee evidence/runner-performance.json
+          python3 ci/rc7/kernel-evidence-check.py -v 2>&1 | tee evidence/kernel-validator.log
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: rc7-performance-and-validator
+          path: evidence/
+          retention-days: 14
+          if-no-files-found: warn

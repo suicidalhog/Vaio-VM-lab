@@ -126,9 +126,22 @@ jobs:
           sudo python3 ci/qemu-repeat-probe.py --iso candidate/VAIO-Fedora45-KDE-RC7.iso --evidence evidence/usb --timeout 900 --usb --ram 4096 --vcpus 4 --firmware /usr/share/OVMF/OVMF_CODE_4M.ms.fd --vars /usr/share/OVMF/OVMF_VARS_4M.ms.fd --secure
           sudo chown -R "$(id -u):$(id -g)" evidence/usb
           python3 ci/verify-secure-evidence.py evidence/usb
-          grep -F 'GUI smoke OK: 11 abas' evidence/usb/serial.txt
-          grep -Fx 'VAIO_RC7_MAINTENANCE_OK' evidence/usb/serial.txt
+          # Preserve the release gate: passing Secure Boot alone does not approve RC7.
+          # Print actionable reasons instead of a bare exit code from grep.
+          test -s evidence/usb/serial.txt || { echo '::error::Serial log missing or empty'; exit 1; }
+          if ! grep -Fq 'GUI smoke OK: 11 abas' evidence/usb/serial.txt; then
+            echo '::error::KDE 11-tab smoke marker missing from serial log'
+            exit 1
+          fi
+          if ! grep -Fxq 'VAIO_RC7_MAINTENANCE_OK' evidence/usb/serial.txt; then
+            echo '::error::RC7 maintenance marker missing. Secure Boot/UEFI passed but maintenance qualification is incomplete.'
+            echo 'Expected exact serial line: VAIO_RC7_MAINTENANCE_OK'
+            echo 'Last VAIO/GUI log markers (filtered, no credentials):'
+            grep -E 'VAIO_|GUI smoke' evidence/usb/serial.txt | tail -n 35 || true
+            exit 1
+          fi
           (cd candidate && sha256sum -c SHA256SUMS)
+          echo 'RC7 USB/Secure Boot/KDE/maintenance gate passed'
       - name: Install exact RC7 and require KDE login twice on a private overlay
         env:
           LIBGUESTFS_BACKEND: direct
@@ -159,6 +172,7 @@ jobs:
             evidence/usb/result.json
             evidence/usb/config.json
             evidence/usb/secure-verdict.json
+            evidence/usb/serial.txt
             evidence/candidate-sha256.txt
             evidence/01-desktop.ppm
             evidence/02-preflight-retry.ppm

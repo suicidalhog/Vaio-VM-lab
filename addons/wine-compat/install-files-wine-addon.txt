@@ -1,0 +1,6 @@
+# Linhas para acrescentar ao install-files.txt existente (item 25 do checklist),
+# seguindo o mesmo padrão que já copia o kit para /opt/vaio-gaming-kit.
+# Ajuste os caminhos de origem (esquerda) conforme a estrutura real do repositório.
+
+wine_compat_packages.py                -> /opt/vaio-gaming-kit/wine-compat/wine_compat_packages.py
+vaio-open-with-wine.desktop            -> /usr/share/kservices5/ServiceMenus/vaio-open-with-wine.desktop

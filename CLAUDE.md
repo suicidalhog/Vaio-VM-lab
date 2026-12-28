@@ -44,5 +44,5 @@ para a próxima sessão.
 
 ## Meta de prazo
 ISO buildando de forma reproduzível + primeiro boot físico validado (itens 51-55) até a
-2ª semana de janeiro de 2027. Validação completa de bateria/jogos/suspensão fica para depois
+final de janeiro de 2027. Validação completa de bateria/jogos/suspensão fica para depois
 — exige dias de uso real, não é paralelizável.

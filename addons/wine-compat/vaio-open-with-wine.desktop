@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/x-ms-dos-executable;application/x-msi;
+Actions=OpenWithWine;OpenWithBottles;
+X-KDE-Priority=TopLevel
+Encoding=UTF-8
+
+[Desktop Action OpenWithWine]
+Name=Abrir com Wine
+Name[en_US]=Open with Wine
+Icon=wine
+Exec=wine %f
+
+[Desktop Action OpenWithBottles]
+Name=Abrir com Bottles
+Name[en_US]=Open with Bottles
+Icon=com.usebottles.bottles
+Exec=flatpak run com.usebottles.bottles %f
